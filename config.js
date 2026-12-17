@@ -1,8 +1,10 @@
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyDqFRgj4l4aY4l0SZL8hoQYa9St1KkuLuI",
+  authDomain: "iqranet.firebaseapp.com",
+  projectId: "iqranet",
+  storageBucket: "iqranet.firebasestorage.app",
+  messagingSenderId: "707818321701",
+  appId: "1:707818321701:web:4d44b50896e3fb07ab0ccc"
 };
 
 export const EMAIL_DOMAIN = "iqranet.app";
