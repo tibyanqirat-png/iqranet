@@ -82,6 +82,15 @@ const notify = (to, text) => addDoc(collection(db, "notifications"), { userId: t
 const startOf = s => { const [h, m] = s.time24.split(":").map(Number), b = new Date(); b.setHours(5, 0, 0, 0); return new Date(b.getTime() + (((h * 60 + m) - 300 + 1440) % 1440) * 60000); };
 const todays = () => students.filter(s => s.days.includes(tIdx)).sort((a, b) => startOf(a) - startOf(b));
 
+const AND = /Android/i.test(navigator.userAgent), IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+const appLink = a => {
+  const web = a === "zoom" ? "https://zoom.us/meeting" : "https://meet.google.com/new", fb = "S.browser_fallback_url=" + encodeURIComponent(web);
+  if (AND) return a === "zoom" ? `intent://#Intent;scheme=zoomus;package=us.zoom.videomeetings;${fb};end` : `intent://meet.google.com/new#Intent;scheme=https;package=com.google.android.apps.tachyon;${fb};end`;
+  if (IOS) return a === "zoom" ? "zoomus://" : "googlemeet://";
+  return web;
+};
+const newTab = AND || IOS ? "" : 'target="_blank" rel="noopener"';
+
 const NAV = [["today","Today's Lessons"],["students","My Students"],["attendance","Attendance"],["progress","Progress"],["permission","Permission"],["payment","Payment"]];
 $("nav").innerHTML = NAV.map(([i, t]) => `<button data-p="${i}">${t}</button>`).join("") + `<button class="out" id="out">Logout · ውጣ</button>`;
 $("nav").addEventListener("click", e => { if (e.target.dataset.p) location.hash = e.target.dataset.p; });
@@ -100,7 +109,7 @@ function card(s) {
   let body = "", cls = "";
   const blocked = !test && (s.blocked || Number(s.balance || 0) <= 0);
   if (l && l.status === "ended") { cls = "done"; body = `<b>Completed</b> · ${l.feedback === "ok" ? "በተሳካ ሁኔታ ቀርተናል" : l.feedback === "auto" ? "Student didn't join (auto-ended)" : "ተማሪው አልተገኘም"}`; }
-  else if (l && l.status === "live") { cls = "live"; body = `<span class="lv">● Live</span> · ${l.joined ? "Student joined" : `Waiting for student · <span data-w="${s.id}"></span>`}<div style="margin-top:10px"><button class="btn" data-end="${s.id}">${l.test ? "End Test Lesson" : "End Lesson"} · ጨርስ</button></div>`; }
+  else if (l && l.status === "live") { cls = "live"; body = `<span class="lv">● Live</span> · ${l.joined ? "Student joined" : `Waiting for student · <span data-w="${s.id}"></span>`}${l.joined ? `<div style="margin-top:10px"><button class="btn" data-end="${s.id}">${l.test ? "End Test Lesson" : "End Lesson"} · ጨርስ</button></div>` : `<p class="soon" style="margin:8px 0 0">You can end the lesson once the student joins. If he doesn't join in 10 minutes, it ends automatically.</p>`}`; }
   else if (perm.has(s.id)) body = `<span class="soon">Student is on permission today 🅿️</span>`;
   else if (myPerm) body = `<span class="soon">You are on permission today 🅿️</span>`;
   else if (blocked) body = `<span class="soon">Student is blocked (payment not approved)</span>`;
@@ -108,7 +117,7 @@ function card(s) {
     body = `<span data-cd="${s.id}"></span>`;
     if (openId === s.id) {
       if (busy) body += `<p class="err">Finish your current lesson and feedback first.</p>`;
-      else if (linkFor === s.id) body += `<div class="lb"><div class="row2"><a class="btn g" href="https://zoom.us/meeting" target="_blank" rel="noopener">Zoom</a><a class="btn g" href="https://meet.google.com/new" target="_blank" rel="noopener">Meet</a></div><input id="lk" placeholder="Paste invite link here" inputmode="url"><div class="row2"><button class="btn" data-send="${s.id}">Send · ላክ</button></div></div>`;
+      else if (linkFor === s.id) body += `<div class="lb"><div class="row2"><a class="btn g" href="${appLink("zoom")}" ${newTab}>Zoom</a><a class="btn g" href="${appLink("meet")}" ${newTab}>Meet</a></div><input id="lk" placeholder="Paste invite link here" inputmode="url"><div class="row2"><button class="btn" data-send="${s.id}">Send · ላክ</button></div></div>`;
       else body += `<div class="row2"><button class="btn" data-start="${s.id}" data-sb="${s.id}" ${startOf(s) > Date.now() ? "disabled" : ""}>${test ? "Start Test Lesson" : "Start Lesson"}</button></div>`;
     }
   }
