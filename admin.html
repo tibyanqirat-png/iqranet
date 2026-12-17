@@ -38,6 +38,10 @@ dialog input,dialog select{height:42px;border:1px solid var(--line);border-radiu
 .days label{display:flex;align-items:center;gap:4px;font-weight:400;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
 .days input{height:auto}
 .two{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.n{font-size:11px;color:var(--muted);display:block;line-height:1.2}
+.stars{color:var(--gold)}
+h3{margin:20px 0 8px;font-size:16px}
 .soon{color:var(--muted)}
 @media(max-width:760px){.shell{grid-template-columns:1fr;grid-template-rows:auto 1fr}nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}nav small{display:none}nav .out{margin:0}}
 </style>
@@ -93,7 +97,7 @@ document.getElementById("theme").onclick=function(){var d=r.getAttribute("data-t
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signOut, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, orderBy, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, EMAIL_DOMAIN } from "./config.js";
 
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
@@ -113,6 +117,10 @@ async function show() {
   if (p === "ustaz") return ustazPage();
   if (p === "students") return studentsPage();
   if (p === "removed") return removedPage();
+  if (p === "attendance") return run(attendancePage);
+  if (p === "progress") return run(progressPage);
+  if (p === "payments") return run(paymentsPage);
+  if (p === "rules") return run(rulesPage);
   const name = (NAV.find(n => n[0] === p) || [0, "Overview"])[1];
   view.innerHTML = `<h2>${name}</h2><p class="soon">This page is coming soon.</p>`;
 }
@@ -242,6 +250,64 @@ async function removedPage() {
     await updateDoc(doc(db, "users", e.target.dataset.b), { status: "active", restoredAt: serverTimestamp() });
     removedPage();
   };
+}
+
+function run(f) { return f().catch(() => { view.innerHTML = '<p class="err">Couldn\'t load this page. Check your Firestore rules and connection.</p>'; }); }
+const byRole = async r => (await getDocs(query(collection(db, "users"), where("role", "==", r)))).docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.status !== "removed").sort((a, b) => a.name.localeCompare(b.name));
+const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const monday = d => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); x.setHours(0, 0, 0, 0); return x; };
+const ICON = { present: "✅", absent: "❌", permission: "🅿️" };
+let wk = monday(new Date());
+
+async function attendancePage() {
+  const days = [...Array(7)].map((_, i) => { const d = new Date(wk); d.setDate(d.getDate() + i); return d; });
+  view.innerHTML = `<div class="bar"><h2 style="margin:0">Attendance</h2><div><button class="icon-btn" id="pw" aria-label="Previous week">‹</button> <b>${ymd(days[0])} → ${ymd(days[6])}</b> <button class="icon-btn" id="nw" aria-label="Next week">›</button></div></div><div id="ab">Loading…</div>`;
+  $("pw").onclick = () => { wk.setDate(wk.getDate() - 7); run(attendancePage); };
+  $("nw").onclick = () => { wk.setDate(wk.getDate() + 7); run(attendancePage); };
+  const [us, st, at] = await Promise.all([byRole("ustaz"), byRole("student"), getDocs(query(collection(db, "attendance"), where("date", ">=", ymd(days[0])), where("date", "<=", ymd(days[6]))))]);
+  const m = {}; at.docs.forEach(d => { const x = d.data(); m[x.studentId + "|" + x.date] = x; });
+  $("ab").innerHTML = us.map(u => {
+    const rows = st.filter(s => s.ustazId === u.id).map(s => `<tr><td>${esc(s.name)} (${esc(s.code)})</td>${days.map((d, i) => {
+      if (!s.days.includes(i)) return `<td class="soon">–</td>`;
+      const r = m[s.id + "|" + ymd(d)]; if (!r) return `<td></td>`;
+      if (r.ustaz === "absent" || r.ustaz === "permission") return `<td>${ICON[r.ustaz]}<span class="n">The ustaz is ${r.ustaz === "absent" ? "absent" : "on permission"}</span></td>`;
+      return `<td>${ICON[r.student] || ""}</td>`;
+    }).join("")}</tr>`).join("");
+    return `<div class="card"><b>${esc(u.name)}</b> <span class="soon">${esc(u.level)}</span><div class="wrap"><table class="tbl"><tr><th>Student</th>${DAYS.map(x => `<th>${x}</th>`).join("")}</tr>${rows || `<tr><td colspan="8" class="soon">No students yet</td></tr>`}</table></div></div>`;
+  }).join("") || `<p class="soon">No ustaz yet.</p>`;
+}
+
+async function progressPage() {
+  view.innerHTML = `<h2>Weekly Progress</h2><div id="pb">Loading…</div>`;
+  const [us, st, pr] = await Promise.all([byRole("ustaz"), byRole("student"), getDocs(query(collection(db, "progress"), orderBy("week", "desc")))]);
+  const all = pr.docs.map(d => d.data());
+  $("pb").innerHTML = us.map(u => `<div class="card"><b>${esc(u.name)}</b>${st.filter(s => s.ustazId === u.id).map(s => `<div class="card" style="margin:10px 0 0"><b>${esc(s.name)} (${esc(s.code)})</b>${all.filter(p => p.studentId === s.id).map(p => { const r = Math.min(5, Number(p.rating) || 0); return `<p style="margin:8px 0 0"><span class="soon">${esc(p.week)}</span> <span class="stars">${"★".repeat(r)}${"☆".repeat(5 - r)}</span><br>${esc(p.note)}</p>`; }).join("") || `<p class="soon">No reports yet</p>`}</div>`).join("") || `<p class="soon">No students yet</p>`}</div>`).join("") || `<p class="soon">No ustaz yet.</p>`;
+}
+
+async function paymentsPage() {
+  view.innerHTML = `<h2>Payments</h2><h3>Pending screenshots</h3><div class="wrap" id="pp">Loading…</div><h3>Student balances</h3><div class="wrap" id="pbal"></div>`;
+  const [pe, st] = await Promise.all([getDocs(query(collection(db, "payments"), where("status", "==", "pending"))), byRole("student")]);
+  const pend = pe.docs.map(d => ({ id: d.id, ...d.data() }));
+  $("pp").innerHTML = pend.length ? `<table class="tbl"><tr><th>Student</th><th>Amount</th><th>Screenshot</th><th></th></tr>${pend.map(p => `<tr><td>${esc(p.studentName)} (${esc(p.code)})</td><td>${esc(p.amount)} ETB</td><td>${/^https?:/.test(p.screenshotUrl || "") ? `<a href="${esc(p.screenshotUrl)}" target="_blank" rel="noopener">View</a>` : "—"}</td><td><button class="lnk" data-ok="${p.id}">Approve</button><button class="lnk d" data-no="${p.id}">Reject</button></td></tr>`).join("")}</table>` : `<p class="soon">No pending payments.</p>`;
+  $("pp").onclick = async e => {
+    const id = e.target.dataset.ok || e.target.dataset.no; if (!id) return;
+    const p = pend.find(x => x.id === id);
+    if (e.target.dataset.ok) {
+      const s = st.find(x => x.id === p.studentId);
+      await updateDoc(doc(db, "payments", id), { status: "approved", reviewedAt: serverTimestamp() });
+      await updateDoc(doc(db, "users", p.studentId), { balance: s ? s.fee : 2500, blocked: false });
+    } else await updateDoc(doc(db, "payments", id), { status: "rejected", reviewedAt: serverTimestamp() });
+    run(paymentsPage);
+  };
+  $("pbal").innerHTML = st.length ? `<table class="tbl"><tr><th>Student</th><th>Stage</th><th>Balance</th><th>Status</th></tr>${st.map(s => { const b = Number(s.balance) || 0, low = b <= s.fee / 30 * 5; return `<tr><td>${esc(s.name)} (${esc(s.code)})</td><td>${esc(s.stage)}</td><td style="color:${low ? "var(--danger)" : "inherit"}">${Math.round(b)} / ${s.fee} ETB</td><td>${b <= 0 || s.blocked ? "Blocked" : low ? "Low" : "OK"}</td></tr>`; }).join("")}</table>` : `<p class="soon">No students yet.</p>`;
+}
+
+async function rulesPage() {
+  view.innerHTML = `<h2>Rules & Penalties</h2><div class="card"><p style="margin:0">Everyone has 5 ❤️ hearts each month. Every ❌ absence removes one heart and sends a warning. At 0 hearts the person is removed automatically. Permission 🅿️ and blank results don't count. Hearts reset every month.</p></div><h3>Hearts</h3><div class="wrap" id="hh">Loading…</div><h3>Recent warnings</h3><div id="ww"></div>`;
+  const [us, st, wa] = await Promise.all([byRole("ustaz"), byRole("student"), getDocs(query(collection(db, "warnings"), orderBy("createdAt", "desc"), limit(50)))]);
+  const h = [...us, ...st];
+  $("hh").innerHTML = h.length ? `<table class="tbl"><tr><th>Name (code)</th><th>Role</th><th>Hearts</th></tr>${h.map(u => { const n = Math.max(0, Math.min(5, u.hearts ?? 5)); return `<tr><td>${esc(u.name)} (${esc(u.code)})</td><td>${esc(u.role)}</td><td>${"❤️".repeat(n)}${"🖤".repeat(5 - n)}</td></tr>`; }).join("")}</table>` : `<p class="soon">Nobody yet.</p>`;
+  $("ww").innerHTML = wa.docs.length ? wa.docs.map(d => { const w = d.data(); return `<p style="margin:0 0 8px">${esc(w.name)} — ${esc(w.text)} <span class="soon">${w.createdAt ? w.createdAt.toDate().toLocaleDateString() : ""}</span></p>`; }).join("") : `<p class="soon">No warnings yet.</p>`;
 }
 
 onAuthStateChanged(auth, async u => {
