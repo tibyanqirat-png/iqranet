@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · IqraNET Medresa</title>
+<link rel="icon" href="logo.png">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&family=Noto+Sans+Ethiopic:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+.shell{flex:1;display:grid;grid-template-columns:230px minmax(0,1fr);min-height:0}
+nav{background:var(--card);border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+nav small{color:var(--muted);font-size:12px;padding:12px 10px 4px}
+nav button{text-align:left;border:0;background:transparent;color:var(--ink);font:inherit;padding:9px 10px;border-radius:8px;cursor:pointer}
+nav button:hover{background:var(--bg)}
+nav button.on{background:var(--green);color:var(--on-green)}
+nav .out{margin-top:auto;color:var(--danger)}
+section#view{padding:24px;overflow:auto}
+h2{margin:0 0 16px;font-size:22px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.tbl{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:14px}
+.tbl th,.tbl td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line)}
+.tbl th{color:var(--muted);font-weight:600}
+.wrap{overflow-x:auto}
+.lnk{border:0;background:none;color:var(--green-2);font:inherit;cursor:pointer;padding:0 6px}
+.lnk.d{color:var(--danger)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:20px;width:min(420px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog form{display:grid;gap:12px}
+dialog label{display:grid;gap:4px;font-size:14px;font-weight:600}
+dialog input,dialog select{height:42px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;padding:0 10px}
+.row{display:flex;gap:10px;justify-content:flex-end}
+.btn.g{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.err{color:var(--danger);font-size:14px;min-height:20px;margin:0}
+.badge{position:relative}
+.badge i{position:absolute;top:-4px;right:-4px;background:var(--danger);color:#fff;font-style:normal;font-size:11px;min-width:18px;height:18px;border-radius:9px;display:none;align-items:center;justify-content:center}
+.soon{color:var(--muted)}
+@media(max-width:760px){.shell{grid-template-columns:1fr;grid-template-rows:auto 1fr}nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}nav small{display:none}nav .out{margin:0}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="logo.png" alt="IqraNET logo"><b>IqraNET Medresa</b><span>ኢቅራኔት መድረሳ</span></div>
+  <button class="icon-btn badge" id="bell" aria-label="Notifications">🔔<i id="cnt">0</i></button>
+  <button class="icon-btn" id="theme" aria-label="Toggle dark mode">◐</button>
+</header>
+<div class="shell"><nav id="nav"></nav><section id="view"></section></div>
+
+<dialog id="dlg">
+  <form id="f">
+    <h2 id="dt" style="margin:0">Add ustaz</h2>
+    <label>Full name<input name="name" required></label>
+    <label>Code (username)<input name="code" required pattern="[A-Za-z0-9._\-]+" title="Letters, numbers, dot, dash, underscore"></label>
+    <label>Phone number<input name="phone" type="tel" required></label>
+    <label>Type<select name="type"><option>Ustaz</option><option>Ustaza</option></select></label>
+    <label>Telegram ID<input name="telegram"></label>
+    <label>Level<select name="level"><option>Silver</option><option>Gold</option><option>Diamond</option></select></label>
+    <p class="err" id="err" role="alert"></p>
+    <div class="row"><button type="button" class="btn g" id="cancel">Cancel · ሰርዝ</button><button class="btn" id="save">Save · አስቀምጥ</button></div>
+  </form>
+</dialog>
+
+<script>
+(function(){var r=document.documentElement,k="iqranet-theme";try{var s=localStorage.getItem(k);if(s)r.setAttribute("data-theme",s)}catch(e){}
+document.getElementById("theme").onclick=function(){var d=r.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");var n=d==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem(k,n)}catch(e){}}})();
+</script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signOut, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { firebaseConfig, EMAIL_DOMAIN } from "./config.js";
+
+const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
+const app2 = initializeApp(firebaseConfig, "second");
+const $ = id => document.getElementById(id), f = $("f"), dlg = $("dlg"), view = $("view");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let editId = null, list = [];
+
+const NAV = [["overview","Overview"],["-","People"],["ustaz","Ustaz / Ustaza"],["students","Students"],["-","Tracking"],["attendance","Attendance"],["progress","Weekly Progress"],["payments","Payments"],["rules","Rules & Penalties"],["-","Manage"],["removed","Removed"]];
+$("nav").innerHTML = NAV.map(([id, t]) => id === "-" ? `<small>${t}</small>` : `<button data-p="${id}">${t}</button>`).join("") + `<button class="out" id="out">Logout · ውጣ</button>`;
+$("nav").addEventListener("click", e => { const p = e.target.dataset.p; if (p) location.hash = p; });
+$("out").onclick = async () => { await signOut(auth); location.href = "index.html"; };
+
+async function show() {
+  const p = location.hash.slice(1) || "overview";
+  document.querySelectorAll("nav button[data-p]").forEach(b => b.classList.toggle("on", b.dataset.p === p));
+  if (p === "ustaz") return ustazPage();
+  const name = (NAV.find(n => n[0] === p) || [0, "Overview"])[1];
+  view.innerHTML = `<h2>${name}</h2><p class="soon">This page is coming soon.</p>`;
+}
+window.addEventListener("hashchange", show);
+
+async function ustazPage() {
+  view.innerHTML = `<div class="bar"><h2 style="margin:0">Ustaz / Ustaza</h2><button class="btn" id="add">Add ustaz · ጨምር</button></div><div class="wrap" id="tb">Loading…</div>`;
+  $("add").onclick = () => openForm();
+  const snap = await getDocs(query(collection(db, "users"), where("role", "==", "ustaz")));
+  list = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.status !== "removed").sort((a, b) => a.name.localeCompare(b.name));
+  $("tb").innerHTML = list.length ? `<table class="tbl"><tr><th>Name (code)</th><th>Type</th><th>Level</th><th>Phone</th><th>Telegram ID</th><th></th></tr>${list.map(u => `<tr><td>${esc(u.name)} (${esc(u.code)})</td><td>${esc(u.type)}</td><td>${esc(u.level)}</td><td>${esc(u.phone)}</td><td>${esc(u.telegram)}</td><td><button class="lnk" data-e="${u.id}">Edit</button><button class="lnk d" data-r="${u.id}">Remove</button></td></tr>`).join("")}</table>` : `<p class="soon">No ustaz yet. Tap "Add ustaz" to create the first one.</p>`;
+  $("tb").onclick = e => { if (e.target.dataset.e) openForm(e.target.dataset.e); if (e.target.dataset.r) removeUstaz(e.target.dataset.r); };
+}
+
+function openForm(id) {
+  editId = id || null; f.reset(); $("err").textContent = "";
+  $("dt").textContent = id ? "Edit ustaz" : "Add ustaz";
+  f.code.readOnly = !!id;
+  if (id) { const u = list.find(x => x.id === id); ["name","code","phone","type","telegram","level"].forEach(k => f[k].value = u[k] || ""); }
+  dlg.showModal();
+}
+$("cancel").onclick = () => dlg.close();
+
+f.addEventListener("submit", async e => {
+  e.preventDefault(); $("err").textContent = ""; $("save").disabled = true;
+  const d = { name: f.name.value.trim(), phone: f.phone.value.replace(/\D/g, ""), type: f.type.value, telegram: f.telegram.value.trim(), level: f.level.value };
+  const code = f.code.value.trim().toLowerCase();
+  try {
+    if (d.phone.length < 6) throw { code: "short" };
+    if (editId) await updateDoc(doc(db, "users", editId), d);
+    else {
+      const a2 = getAuth(app2);
+      const c = await createUserWithEmailAndPassword(a2, code + "@" + EMAIL_DOMAIN, d.phone.slice(-6));
+      await setDoc(doc(db, "users", c.user.uid), { ...d, code, role: "ustaz", status: "active", createdAt: serverTimestamp() });
+      await signOut(a2);
+    }
+    dlg.close(); ustazPage();
+  } catch (x) {
+    $("err").textContent = x.code === "auth/email-already-in-use" ? "This code is already used." : x.code === "short" ? "Phone number needs at least 6 digits." : "Couldn't save. Check your connection and Firestore rules.";
+  }
+  $("save").disabled = false;
+});
+
+async function removeUstaz(id) {
+  const u = list.find(x => x.id === id);
+  if (!confirm(`Remove ${u.name}?`)) return;
+  const reason = prompt("Reason (optional)") || "";
+  await updateDoc(doc(db, "users", id), { status: "removed", removedAt: serverTimestamp(), removedBy: "admin", removeReason: reason });
+  ustazPage();
+}
+
+onAuthStateChanged(auth, async u => {
+  if (!u) return (location.href = "index.html");
+  const s = await getDoc(doc(db, "users", u.uid));
+  if (!s.exists() || s.data().role !== "admin") { await signOut(auth); return (location.href = "index.html"); }
+  show();
+});
+</script>
+</body>
+</html>
