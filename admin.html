@@ -34,6 +34,10 @@ dialog input,dialog select{height:42px;border:1px solid var(--line);border-radiu
 .err{color:var(--danger);font-size:14px;min-height:20px;margin:0}
 .badge{position:relative}
 .badge i{position:absolute;top:-4px;right:-4px;background:var(--danger);color:#fff;font-style:normal;font-size:11px;min-width:18px;height:18px;border-radius:9px;display:none;align-items:center;justify-content:center}
+.days{display:flex;flex-wrap:wrap;gap:6px}
+.days label{display:flex;align-items:center;gap:4px;font-weight:400;border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.days input{height:auto}
+.two{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .soon{color:var(--muted)}
 @media(max-width:760px){.shell{grid-template-columns:1fr;grid-template-rows:auto 1fr}nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}nav small{display:none}nav .out{margin:0}}
 </style>
@@ -57,6 +61,28 @@ dialog input,dialog select{height:42px;border:1px solid var(--line);border-radiu
     <label>Level<select name="level"><option>Silver</option><option>Gold</option><option>Diamond</option></select></label>
     <p class="err" id="err" role="alert"></p>
     <div class="row"><button type="button" class="btn g" id="cancel">Cancel · ሰርዝ</button><button class="btn" id="save">Save · አስቀምጥ</button></div>
+  </form>
+</dialog>
+
+<dialog id="sdlg">
+  <form id="sf">
+    <h2 id="sdt" style="margin:0">Add student</h2>
+    <label>Full name<input name="name" required></label>
+    <label>Code (username)<input name="code" required pattern="[A-Za-z0-9._\-]+" title="Letters, numbers, dot, dash, underscore"></label>
+    <label>Gender<select name="gender"><option>Male</option><option>Female</option></select></label>
+    <label>Phone number<input name="phone" type="tel" required></label>
+    <label>Telegram ID<input name="telegram"></label>
+    <label>Ustaz / Ustaza<select name="ustaz"></select></label>
+    <label>Stage<select name="stage"><option>ቃዒዳ</option><option>ነዘር</option><option>ሂፍዝ</option><option>ሙራጀዓ</option></select></label>
+    <label>Lesson days (choose exactly 5)</label>
+    <div class="days" id="days"></div>
+    <div class="two">
+      <label>Period<select name="period"><option>ጠዋት</option><option>ቀን</option><option>ማታ</option></select></label>
+      <label>Hour<select name="hour"></select></label>
+      <label>Minute<select name="minute"><option>00</option><option>15</option><option>30</option><option>45</option></select></label>
+    </div>
+    <p class="err" id="serr" role="alert"></p>
+    <div class="row"><button type="button" class="btn g" id="scancel">Cancel · ሰርዝ</button><button class="btn" id="ssave">Save · አስቀምጥ</button></div>
   </form>
 </dialog>
 
@@ -85,6 +111,8 @@ async function show() {
   const p = location.hash.slice(1) || "overview";
   document.querySelectorAll("nav button[data-p]").forEach(b => b.classList.toggle("on", b.dataset.p === p));
   if (p === "ustaz") return ustazPage();
+  if (p === "students") return studentsPage();
+  if (p === "removed") return removedPage();
   const name = (NAV.find(n => n[0] === p) || [0, "Overview"])[1];
   view.innerHTML = `<h2>${name}</h2><p class="soon">This page is coming soon.</p>`;
 }
@@ -96,7 +124,7 @@ async function ustazPage() {
   const snap = await getDocs(query(collection(db, "users"), where("role", "==", "ustaz")));
   list = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.status !== "removed").sort((a, b) => a.name.localeCompare(b.name));
   $("tb").innerHTML = list.length ? `<table class="tbl"><tr><th>Name (code)</th><th>Type</th><th>Level</th><th>Phone</th><th>Telegram ID</th><th></th></tr>${list.map(u => `<tr><td>${esc(u.name)} (${esc(u.code)})</td><td>${esc(u.type)}</td><td>${esc(u.level)}</td><td>${esc(u.phone)}</td><td>${esc(u.telegram)}</td><td><button class="lnk" data-e="${u.id}">Edit</button><button class="lnk d" data-r="${u.id}">Remove</button></td></tr>`).join("")}</table>` : `<p class="soon">No ustaz yet. Tap "Add ustaz" to create the first one.</p>`;
-  $("tb").onclick = e => { if (e.target.dataset.e) openForm(e.target.dataset.e); if (e.target.dataset.r) removeUstaz(e.target.dataset.r); };
+  $("tb").onclick = e => { if (e.target.dataset.e) openForm(e.target.dataset.e); if (e.target.dataset.r) removeUser(e.target.dataset.r, list, ustazPage); };
 }
 
 function openForm(id) {
@@ -128,12 +156,92 @@ f.addEventListener("submit", async e => {
   $("save").disabled = false;
 });
 
-async function removeUstaz(id) {
-  const u = list.find(x => x.id === id);
+async function removeUser(id, arr, after) {
+  const u = arr.find(x => x.id === id);
   if (!confirm(`Remove ${u.name}?`)) return;
   const reason = prompt("Reason (optional)") || "";
   await updateDoc(doc(db, "users", id), { status: "removed", removedAt: serverTimestamp(), removedBy: "admin", removeReason: reason });
-  ustazPage();
+  after();
+}
+
+const sf = $("sf"), sdlg = $("sdlg"), E = n => sf.elements[n];
+const DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const HRS = { "ጠዋት": [11,12,1,2,3], "ቀን": [4,5,6,7,8,9,10,11], "ማታ": [12,1,2,3,4,5,6] };
+const FEE = s => (s === "ቃዒዳ" || s === "ነዘር") ? 2500 : 1500;
+const std = (p, e) => p === "ጠዋት" ? (e + 6) % 12 : p === "ቀን" ? e + 6 : (e % 12 + 18) % 24;
+let slist = [], ulist = [], sEdit = null;
+
+$("days").innerHTML = DAYS.map((d, i) => `<label><input type="checkbox" value="${i}">${d}</label>`).join("");
+$("days").addEventListener("change", () => {
+  const b = [...document.querySelectorAll("#days input")], n = b.filter(x => x.checked).length;
+  b.forEach(x => x.disabled = n >= 5 && !x.checked);
+});
+function hours(sel) { E("hour").innerHTML = HRS[E("period").value].map(h => `<option>${h}</option>`).join(""); if (sel) E("hour").value = sel; }
+E("period").addEventListener("change", () => hours());
+$("scancel").onclick = () => sdlg.close();
+
+async function studentsPage() {
+  view.innerHTML = `<div class="bar"><h2 style="margin:0">Students</h2><button class="btn" id="sadd">Add student · ጨምር</button></div><div class="wrap" id="stb">Loading…</div>`;
+  $("sadd").onclick = () => openS();
+  const [a, b] = await Promise.all([getDocs(query(collection(db, "users"), where("role", "==", "student"))), getDocs(query(collection(db, "users"), where("role", "==", "ustaz")))]);
+  slist = a.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.status !== "removed").sort((x, y) => x.name.localeCompare(y.name));
+  ulist = b.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.status !== "removed");
+  $("stb").innerHTML = slist.length ? `<table class="tbl"><tr><th>Name (code)</th><th>Stage</th><th>Ustaz</th><th>Days</th><th>Time</th><th>Phone</th><th></th></tr>${slist.map(u => `<tr><td>${esc(u.name)} (${esc(u.code)})</td><td>${esc(u.stage)}</td><td>${esc(u.ustazName)}</td><td>${u.days.map(i => DAYS[i]).join(" ")}</td><td>${esc(u.period)} ${u.hour}:${esc(u.minute)}</td><td>${esc(u.phone)}</td><td><button class="lnk" data-e="${u.id}">Edit</button><button class="lnk d" data-r="${u.id}">Remove</button></td></tr>`).join("")}</table>` : `<p class="soon">No students yet. Add an ustaz first, then tap "Add student".</p>`;
+  $("stb").onclick = e => { if (e.target.dataset.e) openS(e.target.dataset.e); if (e.target.dataset.r) removeUser(e.target.dataset.r, slist, studentsPage); };
+}
+
+function openS(id) {
+  sEdit = id || null; sf.reset(); $("serr").textContent = "";
+  $("sdt").textContent = id ? "Edit student" : "Add student";
+  E("code").readOnly = !!id;
+  E("ustaz").innerHTML = ulist.map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join("");
+  hours();
+  document.querySelectorAll("#days input").forEach(x => { x.checked = false; x.disabled = false; });
+  if (id) {
+    const u = slist.find(x => x.id === id);
+    ["name","code","gender","phone","telegram","stage","period","minute"].forEach(k => E(k).value = u[k] || "");
+    E("ustaz").value = u.ustazId; hours(u.hour);
+    document.querySelectorAll("#days input").forEach(x => x.checked = u.days.includes(+x.value));
+    $("days").dispatchEvent(new Event("change"));
+  }
+  sdlg.showModal();
+}
+
+sf.addEventListener("submit", async e => {
+  e.preventDefault(); $("serr").textContent = ""; $("ssave").disabled = true;
+  const days = [...document.querySelectorAll("#days input:checked")].map(x => +x.value);
+  const u = ulist.find(x => x.id === E("ustaz").value);
+  const stage = E("stage").value, period = E("period").value, hour = +E("hour").value, minute = E("minute").value;
+  const d = { name: E("name").value.trim(), gender: E("gender").value, phone: E("phone").value.replace(/\D/g, ""), telegram: E("telegram").value.trim(), ustazId: u ? u.id : "", ustazName: u ? u.name : "", stage, fee: FEE(stage), days, period, hour, minute, time24: String(std(period, hour)).padStart(2, "0") + ":" + minute };
+  const code = E("code").value.trim().toLowerCase();
+  try {
+    if (!u) throw { code: "nou" };
+    if (days.length !== 5) throw { code: "days" };
+    if (d.phone.length < 6) throw { code: "short" };
+    if (sEdit) await updateDoc(doc(db, "users", sEdit), d);
+    else {
+      const a2 = getAuth(app2);
+      const c = await createUserWithEmailAndPassword(a2, code + "@" + EMAIL_DOMAIN, d.phone.slice(-6));
+      await setDoc(doc(db, "users", c.user.uid), { ...d, code, role: "student", status: "active", testLessonPending: true, createdAt: serverTimestamp() });
+      await signOut(a2);
+    }
+    sdlg.close(); studentsPage();
+  } catch (x) {
+    $("serr").textContent = { "auth/email-already-in-use": "This code is already used.", nou: "Add an ustaz first, then choose one.", days: "Choose exactly 5 lesson days.", short: "Phone number needs at least 6 digits." }[x.code] || "Couldn't save. Check your connection and Firestore rules.";
+  }
+  $("ssave").disabled = false;
+});
+
+async function removedPage() {
+  view.innerHTML = `<h2>Removed</h2><div class="wrap" id="rtb">Loading…</div>`;
+  const s = await getDocs(query(collection(db, "users"), where("status", "==", "removed")));
+  const r = s.docs.map(d => ({ id: d.id, ...d.data() }));
+  $("rtb").innerHTML = r.length ? `<table class="tbl"><tr><th>Name (code)</th><th>Role</th><th>Reason</th><th>Date</th><th></th></tr>${r.map(u => `<tr><td>${esc(u.name)} (${esc(u.code)})</td><td>${esc(u.role)}</td><td>${esc(u.removeReason || (u.removedBy === "admin" ? "Removed by admin" : "Automatic"))}</td><td>${u.removedAt ? u.removedAt.toDate().toLocaleDateString() : ""}</td><td><button class="lnk" data-b="${u.id}">Restore</button></td></tr>`).join("")}</table>` : `<p class="soon">Nobody is removed.</p>`;
+  $("rtb").onclick = async e => {
+    if (!e.target.dataset.b || !confirm("Restore this person?")) return;
+    await updateDoc(doc(db, "users", e.target.dataset.b), { status: "active", restoredAt: serverTimestamp() });
+    removedPage();
+  };
 }
 
 onAuthStateChanged(auth, async u => {
