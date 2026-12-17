@@ -103,14 +103,14 @@ function openForm(id) {
   editId = id || null; f.reset(); $("err").textContent = "";
   $("dt").textContent = id ? "Edit ustaz" : "Add ustaz";
   f.code.readOnly = !!id;
-  if (id) { const u = list.find(x => x.id === id); ["name","code","phone","type","telegram","level"].forEach(k => f[k].value = u[k] || ""); }
+  if (id) { const u = list.find(x => x.id === id); ["name","code","phone","type","telegram","level"].forEach(k => f.elements[k].value = u[k] || ""); }
   dlg.showModal();
 }
 $("cancel").onclick = () => dlg.close();
 
 f.addEventListener("submit", async e => {
   e.preventDefault(); $("err").textContent = ""; $("save").disabled = true;
-  const d = { name: f.name.value.trim(), phone: f.phone.value.replace(/\D/g, ""), type: f.type.value, telegram: f.telegram.value.trim(), level: f.level.value };
+  const d = { name: f.elements.name.value.trim(), phone: f.phone.value.replace(/\D/g, ""), type: f.type.value, telegram: f.telegram.value.trim(), level: f.level.value };
   const code = f.code.value.trim().toLowerCase();
   try {
     if (d.phone.length < 6) throw { code: "short" };
