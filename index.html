@@ -57,7 +57,8 @@ async function route(user) {
 $("f").addEventListener("submit", async e => {
   e.preventDefault(); msg.textContent = ""; go.disabled = true;
   try {
-    const email = $("code").value.trim().toLowerCase() + "@" + EMAIL_DOMAIN;
+    const c = $("code").value.trim().toLowerCase();
+    const email = c.includes("@") ? c : c + "@" + EMAIL_DOMAIN;
     const cred = await signInWithEmailAndPassword(auth, email, $("pw").value);
     await route(cred.user);
   } catch (err) {
