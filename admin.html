@@ -295,7 +295,7 @@ async function paymentsPage() {
     if (e.target.dataset.ok) {
       const s = st.find(x => x.id === p.studentId);
       await updateDoc(doc(db, "payments", id), { status: "approved", reviewedAt: serverTimestamp() });
-      await updateDoc(doc(db, "users", p.studentId), { balance: s ? s.fee : 2500, blocked: false });
+      await updateDoc(doc(db, "users", p.studentId), { balance: s ? s.fee : 2500, blocked: false, activeFrom: (s && s.activeFrom) || ymd(new Date()) });
     } else await updateDoc(doc(db, "payments", id), { status: "rejected", reviewedAt: serverTimestamp() });
     run(paymentsPage);
   };
