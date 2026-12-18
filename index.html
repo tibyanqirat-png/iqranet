@@ -51,7 +51,7 @@ async function route(user) {
   const u = snap.exists() ? snap.data() : null;
   if (!u || !PAGES[u.role]) { await signOut(auth); throw new Error("none"); }
   if (u.status === "removed") { await signOut(auth); throw new Error("removed"); }
-  location.href = PAGES[u.role];
+  location.replace(PAGES[u.role]);
 }
 
 $("f").addEventListener("submit", async e => {
