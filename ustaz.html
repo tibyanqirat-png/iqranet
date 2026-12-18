@@ -89,7 +89,7 @@ const todays = () => students.filter(s => s.days.includes(tIdx)).sort((a, b) => 
 const AND = /Android/i.test(navigator.userAgent), IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
 const appLink = a => {
   const web = a === "zoom" ? "https://zoom.us/meeting" : "https://meet.google.com/new", fb = "S.browser_fallback_url=" + encodeURIComponent(web);
-  if (AND) return a === "zoom" ? `intent://#Intent;scheme=zoomus;package=us.zoom.videomeetings;${fb};end` : `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.google.android.apps.tachyon;${fb};end`;
+  if (AND) return a === "zoom" ? `intent://#Intent;scheme=zoomus;package=us.zoom.videomeetings;${fb};end` : `intent://meet.google.com/new#Intent;scheme=https;package=com.google.android.apps.tachyon;${fb};end`;
   if (IOS) return a === "zoom" ? "zoomus://" : "googlemeet://";
   return web;
 };
