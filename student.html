@@ -199,15 +199,16 @@ function stats() {
 async function catchUp() {
   if (!me.activeFrom) return;
   const from = new Date((me.balanceDate || me.activeFrom) + "T00:00:00"), end = new Date(today + "T00:00:00");
-  if (from >= end) return;
   const at = (await getDocs(query(collection(db, "attendance"), where("studentId", "==", uid)))).docs.map(d => d.data());
+  const t = at.find(x => x.date === today); if (t && t.ustaz === "present") end.setDate(end.getDate() + 1);
+  if (from >= end) return;
   let b = Number(me.balance) || 0;
   for (const d = new Date(from); d < end; d.setDate(d.getDate() + 1)) {
     const a = at.find(x => x.date === ymd(d));
     if (a && (a.student === "permission" || a.ustaz === "absent" || a.ustaz === "permission")) continue;
     b = Math.max(0, b - (me.fee || 2500) / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate());
   }
-  const upd = { balance: b, balanceDate: today }; if (b <= 0) upd.blocked = true;
+  const upd = { balance: b, balanceDate: ymd(end) }; if (b <= 0) upd.blocked = true;
   await updateDoc(doc(db, "users", uid), upd); Object.assign(me, upd);
 }
 let fresh = new Set();
@@ -236,6 +237,7 @@ onAuthStateChanged(auth, async u => {
   stats();
   onSnapshot(query(collection(db, "lessons"), where("studentId", "==", uid), where("date", "==", today)), snap => {
     L = snap.docs.length ? { id: snap.docs[0].id, ...snap.docs[0].data() } : null;
+    if (L && L.status === "ended") catchUp().then(() => { stats(); if (page() === "today") renderToday(); }).catch(() => {});
     if (page() === "today") renderToday();
   });
   onSnapshot(query(collection(db, "permissions"), where("date", "==", today)), snap => {
