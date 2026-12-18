@@ -317,7 +317,11 @@ async function paymentsPage() {
       const old = Number(u.balance) || 0, reset = u.blocked || old <= 0 || !u.balanceDate;
       await updateDoc(doc(db, "payments", id), { status: "approved", paidAmount: amt, reviewedAt: serverTimestamp() });
       await updateDoc(doc(db, "users", p.studentId), { balance: old + amt, blocked: false, activeFrom: u.activeFrom || ymd(new Date()), balanceDate: reset ? ymd(new Date()) : u.balanceDate });
-    } else await updateDoc(doc(db, "payments", id), { status: "rejected", reviewedAt: serverTimestamp() });
+      await setDoc(doc(collection(db, "notifications")), { userId: p.studentId, text: `ክፍያዎ ተቀባይነት አግኝቷል፤ ${amt} ብር ወደ ሂሳብዎ ተጨምሯል። ትምህርትዎን መቀጠል ይችላሉ።`, read: false, createdAt: serverTimestamp() });
+    } else {
+      await updateDoc(doc(db, "payments", id), { status: "rejected", reviewedAt: serverTimestamp() });
+      await setDoc(doc(collection(db, "notifications")), { userId: p.studentId, text: "የላኩት የክፍያ ስክሪንሾት ተቀባይነት አላገኘም። እባክዎ ትክክለኛውን ደረሰኝ እንደገና ይላኩ።", action: "payment", actionLabel: "Pay", read: false, createdAt: serverTimestamp() });
+    }
     run(paymentsPage);
   };
   $("pbal").innerHTML = st.length ? `<table class="tbl"><tr><th>Student</th><th>Stage</th><th>Balance</th><th>Status</th></tr>${st.map(s => { const b = Number(s.balance) || 0, low = b <= s.fee / 30 * 5; return `<tr><td>${esc(s.name)} (${esc(s.code)})</td><td>${esc(s.stage)}</td><td style="color:${low ? "var(--danger)" : "inherit"}">${Math.round(b)} ETB</td><td>${b <= 0 || s.blocked ? "Blocked" : low ? "Low" : "OK"}</td></tr>`; }).join("")}</table>` : `<p class="soon">No students yet.</p>`;
