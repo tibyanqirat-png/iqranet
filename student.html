@@ -40,6 +40,10 @@ label{display:grid;gap:4px;font-weight:600;font-size:14px}
 .badge{position:relative}
 .badge i{position:absolute;top:-4px;right:-4px;background:var(--danger);color:#fff;font-style:normal;font-size:11px;min-width:18px;height:18px;border-radius:9px;display:none;align-items:center;justify-content:center}
 .stars{color:var(--gold)}
+.msg{max-width:560px;background:var(--card);border:1px solid var(--line);border-radius:14px 14px 14px 4px;padding:10px 14px;margin:0 0 10px}
+.msg.new{border-color:var(--gold);background:var(--bg);font-weight:600}
+.msg small{display:block;color:var(--muted);font-weight:400;margin-top:4px}
+.msg .btn{margin-top:8px;height:38px}
 @media(max-width:760px){.shell{grid-template-columns:1fr;grid-template-rows:auto 1fr}nav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--line)}nav .out{margin:0}}
 </style>
 </head>
@@ -80,11 +84,12 @@ const startOf = s => { const [h, m] = s.time24.split(":").map(Number), b = new D
 const NAV = [["today","Today's Lesson"],["attendance","Attendance"],["progress","Progress"],["payment","Payment"],["permission","Permission"]];
 $("nav").innerHTML = NAV.map(([i, t]) => `<button data-p="${i}">${t}</button>`).join("") + `<button class="out" id="out">Logout · ውጣ</button>`;
 $("nav").addEventListener("click", e => { if (e.target.dataset.p) location.hash = e.target.dataset.p; });
-$("out").onclick = async () => { await signOut(auth); location.href = "index.html"; };
+$("out").onclick = async () => { await signOut(auth); location.replace("index.html"); };
+window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 
 function show() {
   document.querySelectorAll("nav button[data-p]").forEach(b => b.classList.toggle("on", b.dataset.p === page()));
-  const f = { today: renderToday, attendance: attPage, progress: progPage, payment: payPage, permission: permPage }[page()] || renderToday;
+  const f = { today: renderToday, attendance: attPage, progress: progPage, payment: payPage, permission: permPage, messages: msgPage }[page()] || renderToday;
   Promise.resolve(f()).catch(() => { view.innerHTML = '<p class="err">Couldn\'t load this page. Check your connection.</p>'; });
 }
 window.addEventListener("hashchange", show);
@@ -103,7 +108,7 @@ function renderToday() {
   if (l && l.status === "ended") {
     const ok = l.feedback === "ok"; cls = ok ? "done" : "bad";
     body = ok ? "<b>በተሳካ ሁኔታ ቀርተናል</b> — the lesson was held properly." : "<b>ዛሬ አልተገኙም</b> — you weren't present today.";
-    if (l.test && l.joined && !l.studentChoice) body += `<p>Did you like the test lesson?</p><div class="row2"><button class="btn" data-ch="continue">Continue · ቀጥል</button><button class="btn g" data-ch="stop">Stop · አቁም</button></div>`;
+    if (l.test && l.joined && !l.studentChoice) body += `<p><b>የሙከራ ቂርአት ተጠናቋል፣ ክፍያ በመክፈል መቀጠል ይፈልጋሉ?</b></p><div class="row2"><button class="btn" data-ch="continue">አዎ፣ እቀጥላለሁ</button><button class="btn g" data-ch="stop">አልቀጥልም</button></div>`;
   } else if (l && l.status === "live" && !l.joined) {
     cls = "new"; body = `<span class="tag">New link</span> <span data-w></span><div class="row2"><button class="btn" data-join="1">${l.test ? "Join Test Lesson" : "Join Lesson"} · ግባ</button></div>`;
   } else if (l && l.status === "live") {
@@ -118,9 +123,15 @@ view.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b || !L) return;
   if (b.dataset.join) await updateDoc(doc(db, "lessons", L.id), { joined: true });
   if (b.dataset.ch) {
+    const yes = b.dataset.ch === "continue";
     await updateDoc(doc(db, "lessons", L.id), { studentChoice: b.dataset.ch });
-    if (b.dataset.ch === "continue") { await updateDoc(doc(db, "users", uid), { continueAt: Date.now() }); notify("admin", `${me.name} ለመቀጠል ወስኗል።`); location.hash = "payment"; }
-    else notify("admin", `${me.name} ማቆም ይፈልጋል።`);
+    if (yes) await updateDoc(doc(db, "users", uid), { continueAt: Date.now() });
+    const text = yes
+      ? `ውድ ${me.name} ከኢቅራኔት መድረሳ ጋር ለመቀጠል ተሰማምተዋል፣ ስለሆነም በቅድሚያ የአንድ ወር ክፍያ አስገብተው፣ በሚቀጥሉት 3ቀናት ውስጥ ያስገቡበትን screenshot መላክ ይኖርቦታል፣ ከዛ ካለፈ ሲስተሙ የሚቀንሳችሁ ይሆናል፣ ኢቅራኔትን ስለመረጡ እናመሰግናለን። የክፍያ አድራሻ ለማግኘት እንዲሁም የከፈሉበትን ደረሰኝ መላኪያ ለማግኘት ከታች pay የሚለውን ይጫኑ።`
+      : `ውድ ${me.name} ከኢቅራኔት መድረሳ ጋር አልቀጥልም የሚለውን መርጠዋል፣ ለሙከራዎ እናመሰግናለን፣ በቀጣይ ለመቅራት ከፈልጉ እንደ አዲስ መመዝገብ ይኖርብዎታል።`;
+    await addDoc(collection(db, "notifications"), { userId: uid, text, ...(yes ? { action: "payment", actionLabel: "Pay" } : {}), read: false, createdAt: serverTimestamp() });
+    notify("admin", yes ? `${me.name} ለመቀጠል ወስኗል።` : `${me.name} ማቆም ይፈልጋል።`);
+    location.hash = "messages";
   }
 });
 
@@ -199,10 +210,15 @@ async function catchUp() {
   const upd = { balance: b, balanceDate: today }; if (b <= 0) upd.blocked = true;
   await updateDoc(doc(db, "users", uid), upd); Object.assign(me, upd);
 }
-$("bell").onclick = () => {
-  $("nl").innerHTML = notes.map(n => `<p style="margin:0 0 10px">${esc(n.text)}</p>`).join("") || '<p class="soon">No notifications.</p>';
-  $("ndlg").showModal(); notes.filter(n => !n.read).forEach(n => updateDoc(doc(db, "notifications", n.id), { read: true }));
-};
+let fresh = new Set();
+function drawChat() {
+  const el = $("chat"); if (page() !== "messages" || !el) return;
+  el.innerHTML = [...notes].reverse().map(n => `<div class="msg${fresh.has(n.id) ? " new" : ""}"><div>${esc(n.text)}</div>${n.action ? `<a class="btn" href="#${esc(n.action)}">${esc(n.actionLabel || "Open")}</a>` : ""}<small>${n.createdAt ? n.createdAt.toDate().toLocaleString() : ""}${fresh.has(n.id) ? " · New" : ""}</small></div>`).join("") || '<p class="soon">No messages yet.</p>';
+  if (el.lastElementChild) el.lastElementChild.scrollIntoView();
+}
+function readAll() { notes.filter(n => !n.read).forEach(n => { fresh.add(n.id); updateDoc(doc(db, "notifications", n.id), { read: true }); }); }
+function msgPage() { fresh = new Set(); view.innerHTML = `<h2>Messages · መልዕክት</h2><div id="chat"></div>`; readAll(); drawChat(); }
+$("bell").onclick = () => { location.hash = "messages"; };
 $("nx").onclick = () => $("ndlg").close();
 
 setInterval(() => {
@@ -211,7 +227,7 @@ setInterval(() => {
 }, 1000);
 
 onAuthStateChanged(auth, async u => {
-  if (!u) return (location.href = "index.html");
+  if (!u) return location.replace("index.html");
   if (started) return; started = true;
   const s = await getDoc(doc(db, "users", u.uid));
   if (!s.exists() || s.data().role !== "student" || s.data().status === "removed") { await signOut(auth); return (location.href = "index.html"); }
@@ -230,6 +246,7 @@ onAuthStateChanged(auth, async u => {
   onSnapshot(query(collection(db, "notifications"), where("userId", "==", uid)), snap => {
     notes = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
     const n = notes.filter(x => !x.read).length; $("cnt").textContent = n; $("cnt").style.display = n ? "flex" : "none";
+    if (page() === "messages") { readAll(); drawChat(); }
   });
   show();
 });
