@@ -239,9 +239,10 @@ async function refreshStats() {
   students.forEach(s => {
     if (s.blocked || s.testLessonPending || !s.activeFrom) return;
     const share = (s.fee >= 2500 ? 1000 : 600) / dim, c = new Date(s.activeFrom + "T00:00:00"), from = c >= ms ? c.getDate() : 1;
-    for (let d = from; d < td; d++) {
+    for (let d = from; d <= td; d++) {
       const key = ymd(new Date(ms.getFullYear(), ms.getMonth(), d)), a = at.find(x => x.studentId === s.id && x.date === key);
-      if (!(a && (a.ustaz !== "present" || a.student === "permission"))) total += share;
+      const paused = a && (a.ustaz !== "present" || a.student === "permission");
+      if (d === td ? (a && !paused) : !paused) total += share;
     }
   });
   $("earn").textContent = "💰 " + total.toFixed(2) + " ETB";
