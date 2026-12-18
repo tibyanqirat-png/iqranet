@@ -309,12 +309,18 @@ async function paymentsPage() {
     const p = pend.find(x => x.id === id);
     if (e.target.dataset.ok) {
       const s = st.find(x => x.id === p.studentId);
-      await updateDoc(doc(db, "payments", id), { status: "approved", reviewedAt: serverTimestamp() });
-      await updateDoc(doc(db, "users", p.studentId), { balance: s ? s.fee : 2500, blocked: false, activeFrom: (s && s.activeFrom) || ymd(new Date()), balanceDate: ymd(new Date()) });
+      const asked = prompt("How much did the student pay (ETB)?", p.amount || (s ? s.fee : 2500));
+      if (asked === null) return;
+      const amt = Number(asked);
+      if (!(amt > 0)) return alert("Enter a valid amount.");
+      const u = (await getDoc(doc(db, "users", p.studentId))).data() || {};
+      const old = Number(u.balance) || 0, reset = u.blocked || old <= 0 || !u.balanceDate;
+      await updateDoc(doc(db, "payments", id), { status: "approved", paidAmount: amt, reviewedAt: serverTimestamp() });
+      await updateDoc(doc(db, "users", p.studentId), { balance: old + amt, blocked: false, activeFrom: u.activeFrom || ymd(new Date()), balanceDate: reset ? ymd(new Date()) : u.balanceDate });
     } else await updateDoc(doc(db, "payments", id), { status: "rejected", reviewedAt: serverTimestamp() });
     run(paymentsPage);
   };
-  $("pbal").innerHTML = st.length ? `<table class="tbl"><tr><th>Student</th><th>Stage</th><th>Balance</th><th>Status</th></tr>${st.map(s => { const b = Number(s.balance) || 0, low = b <= s.fee / 30 * 5; return `<tr><td>${esc(s.name)} (${esc(s.code)})</td><td>${esc(s.stage)}</td><td style="color:${low ? "var(--danger)" : "inherit"}">${Math.round(b)} / ${s.fee} ETB</td><td>${b <= 0 || s.blocked ? "Blocked" : low ? "Low" : "OK"}</td></tr>`; }).join("")}</table>` : `<p class="soon">No students yet.</p>`;
+  $("pbal").innerHTML = st.length ? `<table class="tbl"><tr><th>Student</th><th>Stage</th><th>Balance</th><th>Status</th></tr>${st.map(s => { const b = Number(s.balance) || 0, low = b <= s.fee / 30 * 5; return `<tr><td>${esc(s.name)} (${esc(s.code)})</td><td>${esc(s.stage)}</td><td style="color:${low ? "var(--danger)" : "inherit"}">${Math.round(b)} ETB</td><td>${b <= 0 || s.blocked ? "Blocked" : low ? "Low" : "OK"}</td></tr>`; }).join("")}</table>` : `<p class="soon">No students yet.</p>`;
 }
 
 async function rulesPage() {
