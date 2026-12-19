@@ -42,6 +42,14 @@ label{display:grid;gap:4px;font-weight:600;font-size:14px}
 .msg{max-width:560px;background:var(--card);border:1px solid var(--line);border-radius:14px 14px 14px 4px;padding:10px 14px;margin:0 0 10px}
 .msg.new{border-color:var(--gold);background:var(--bg);font-weight:600}
 .msg small{display:block;color:var(--muted);font-weight:400;margin-top:4px}
+.msg{cursor:pointer}
+.mt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.msg.open .mt{display:block}
+.msg .btn,.msg .tgl{display:none}
+.msg.open .btn{display:inline-flex}
+.msg.open .tgl{display:block}
+.tgl{font-size:13px;color:var(--muted);font-weight:400;margin-top:8px}
+.stats span{cursor:pointer}
 .msg .btn{margin-top:8px;height:38px}
 @media(max-width:760px){.shell{grid-template-columns:1fr}}
 </style>
@@ -71,6 +79,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where, onSnapshot, increment, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
+import { DESC, ym, logHistory, heartMsg, showBar } from "./bars.js";
 
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id), view = $("view");
@@ -82,7 +91,7 @@ const fmt = ms => { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m
 const today = ymd(new Date()), tIdx = (new Date().getDay() + 6) % 7;
 let me, uid, students = [], L = {}, perm = new Set(), myPerm = false, notes = [], openId = null, linkFor = null, wk = monday(new Date()), started = false;
 const autoDone = new Set(), page = () => location.hash.slice(1) || "today";
-const notify = (to, text) => addDoc(collection(db, "notifications"), { userId: to, text, read: false, createdAt: serverTimestamp() });
+const notify = (to, text, action, label) => addDoc(collection(db, "notifications"), { userId: to, text, read: false, createdAt: serverTimestamp(), ...(action ? { action, actionLabel: label } : {}) });
 const startOf = s => { const [h, m] = s.time24.split(":").map(Number), b = new Date(); b.setHours(5, 0, 0, 0); return new Date(b.getTime() + (((h * 60 + m) - 300 + 1440) % 1440) * 60000); };
 const todays = () => students.filter(s => s.days.includes(tIdx)).sort((a, b) => startOf(a) - startOf(b));
 
@@ -100,6 +109,8 @@ $("nav").innerHTML = NAV.map(([i, t]) => `<button data-p="${i}">${t}</button>`).
 $("nav").addEventListener("click", e => { if (e.target.dataset.p) location.hash = e.target.dataset.p; });
 $("out").onclick = async () => { await signOut(auth); location.replace("index.html"); };
 window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+$("hearts").onclick = () => showBar(db, uid, "heart", DESC.ustazHeart);
+$("earn").onclick = () => showBar(db, uid, "money", DESC.ustazMoney);
 
 function show() {
   document.querySelectorAll("nav button[data-p]").forEach(b => b.classList.toggle("on", b.dataset.p === page()));
@@ -153,7 +164,7 @@ async function send(id) {
   if (!/^https:\/\/([a-z0-9-]+\.)*(zoom\.us|meet\.google\.com)\//i.test(link)) return alert("Paste a valid Zoom or Google Meet link.");
   await setDoc(doc(db, "lessons", id + "_" + today), { studentId: id, ustazId: uid, date: today, link, status: "live", joined: false, test: !!s.testLessonPending, startedAt: Date.now(), needProgress: false });
   linkFor = null; openId = null;
-  notify(id, "መምህርዎ የዛሬን ትምህርት ሊንክ ልከዋል። በ10 ደቂቃ ውስጥ ይግቡ፣ ካልሆነ ትምህርቱ በራስ-ሰር ይዘጋል።");
+  notify(id, "መምህርዎ የዛሬን ትምህርት ሊንክ ልከዋል። በ10 ደቂቃ ውስጥ ይግቡ፣ ካልሆነ ትምህርቱ በራስ-ሰር ይዘጋል።", "today", "Today's Lesson");
   notify("admin", `${me.name} → ${s.name}: ሊንክ ተልኳል።`);
 }
 
@@ -161,16 +172,25 @@ async function penalty(s) {
   const h = (s.hearts ?? 5) - 1; s.hearts = h;
   await updateDoc(doc(db, "users", s.id), h <= 0 ? { hearts: 0, status: "removed", removedAt: serverTimestamp(), removedBy: "system", removeReason: "5 absences in a month" } : { hearts: increment(-1) });
   await addDoc(collection(db, "warnings"), { userId: s.id, name: s.name, text: "ተማሪው ዛሬ አልተገኘም — አንድ ልብ ጠፍቷል።", createdAt: serverTimestamp() });
-  notify(s.id, h <= 0 ? "ልቦችዎ አልቀዋል። ከመድረሳው ተወግደዋል።" : `ዛሬ አልተገኙም። አንድ ልብ ጠፍቷል፤ ${h} ቀርቷል።`);
+  await logHistory(db, s.id, "heart", `${today} · −1 ልብ፡ በቀን ${today} ያለ ፈቃድ አልተገኙም`);
+  if (h > 0) return notify(s.id, heartMsg("student", "", s.name, today, h), "attendance", "Attendance");
+  const fu = (await getDoc(doc(db, "users", s.id))).data() || {};
+  notify(s.id, "ልቦችዎ አልቀዋል። ከመድረሳው ተቀንሰዋል፤ ቀሪ ገንዘብዎ ይመለስልዎታል።");
+  notify("admin", `ተማሪ ${s.name} (${s.code}) ልቦቹ አልቀው ታግዷል። የሚመለስ ቀሪ ሂሳብ፦ ${Math.round(Number(fu.balance) || 0)} ብር።`);
 }
 async function finish(s, l, ok, auto) {
   const upd = { status: "ended", feedback: auto ? "auto" : ok ? "ok" : "absent", endedAt: Date.now(), needProgress: false };
   if (!l.test) {
     const stu = l.joined && ok ? "present" : "absent";
     await setDoc(doc(db, "attendance", l.id), { date: today, studentId: s.id, ustazId: uid, ustaz: "present", student: stu });
+    const dim = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+    logHistory(db, uid, "money", `${today} · +${((s.fee >= 2500 ? 1000 : 600) / dim).toFixed(2)} ብር፡ ከ${s.name} ጋር ትምህርት ተጠናቋል`);
     if (stu === "absent") await penalty(s);
     upd.needProgress = Math.max(...s.days) === tIdx;
-  } else if (l.joined && ok) { await updateDoc(doc(db, "users", s.id), { testLessonPending: false }); s.testLessonPending = false; }
+  } else {
+    logHistory(db, uid, "money", `${today} · አልተጨመረም፡ የሙከራ ትምህርት ነበር`);
+    if (l.joined && ok) { await updateDoc(doc(db, "users", s.id), { testLessonPending: false }); s.testLessonPending = false; }
+  }
   await updateDoc(doc(db, "lessons", l.id), upd);
   refreshStats();
 }
@@ -218,6 +238,7 @@ async function permPage() {
     await setDoc(doc(db, "permissions", uid + "_" + today), { userId: uid, role: "ustaz", name: me.name, date: today, reason, createdAt: serverTimestamp() });
     for (const s of list) { await setDoc(doc(db, "attendance", s.id + "_" + today), { date: today, studentId: s.id, ustazId: uid, ustaz: "permission", student: "" }); notify(s.id, "መምህርዎ ለዛሬ ፈቃድ ወስደዋል። ዛሬ ትምህርት አይኖርም።"); }
     notify("admin", `${me.name} ለዛሬ ፈቃድ ወስደዋል፦ ${reason}`);
+    logHistory(db, uid, "money", `${today} · አልተጨመረም፡ እርስዎ ፈቃድ ወስደዋል`);
     myPerm = true; permPage();
   };
   const h = (await getDocs(query(collection(db, "permissions"), where("userId", "==", uid)))).docs.map(d => d.data()).sort((a, b) => b.date.localeCompare(a.date));
@@ -249,10 +270,11 @@ async function refreshStats() {
   $("earn").textContent = "💰 " + total.toFixed(2) + " ETB";
 }
 let fresh = new Set();
+let openM = new Set();
+view.addEventListener("click", e => { const m = e.target.closest(".msg"); if (!m || e.target.closest("a")) return; if (openM.has(m.dataset.id)) openM.delete(m.dataset.id); else openM.add(m.dataset.id); drawChat(); });
 function drawChat() {
   const el = $("chat"); if (page() !== "messages" || !el) return;
-  el.innerHTML = [...notes].reverse().map(n => `<div class="msg${fresh.has(n.id) ? " new" : ""}"><div>${esc(n.text)}</div>${n.action ? `<a class="btn" href="#${esc(n.action)}">${esc(n.actionLabel || "Open")}</a>` : ""}<small>${n.createdAt ? n.createdAt.toDate().toLocaleString() : ""}${fresh.has(n.id) ? " · New" : ""}</small></div>`).join("") || '<p class="soon">No messages yet.</p>';
-  if (el.lastElementChild) el.lastElementChild.scrollIntoView();
+  el.innerHTML = notes.map(n => `<div class="msg${fresh.has(n.id) ? " new" : ""}${openM.has(n.id) ? " open" : ""}" data-id="${n.id}"><div class="mt">${esc(n.text)}</div>${n.action ? `<a class="btn" href="#${esc(n.action)}">${esc(n.actionLabel || "Open")}</a>` : ""}<div class="tgl">ግልፅ ያልሆነ ነገር ካለ ከታች ያለውን የቴሌግራም ምልክት በመንካት አድሚኖችን አናግሩ</div><small>${n.createdAt ? n.createdAt.toDate().toLocaleString() : ""}${fresh.has(n.id) ? " · New" : ""}</small></div>`).join("") || '<p class="soon">No messages yet.</p>';
 }
 function readAll() { notes.filter(n => !n.read).forEach(n => { fresh.add(n.id); updateDoc(doc(db, "notifications", n.id), { read: true }); }); }
 function msgPage() { fresh = new Set(); view.innerHTML = `<h2>Messages · መልዕክት</h2><div id="chat"></div>`; readAll(); drawChat(); }
@@ -274,6 +296,7 @@ onAuthStateChanged(auth, async u => {
   const s = await getDoc(doc(db, "users", u.uid));
   if (!s.exists() || s.data().role !== "ustaz" || s.data().status === "removed") { await signOut(auth); return (location.href = "index.html"); }
   uid = u.uid; me = s.data();
+  if (me.heartsMonth !== ym()) { me.hearts = 5; me.heartsMonth = ym(); updateDoc(doc(db, "users", uid), { hearts: 5, heartsMonth: ym() }); }
   students = (await getDocs(query(collection(db, "users"), where("ustazId", "==", uid)))).docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.role === "student" && x.status !== "removed");
   refreshStats();
   onSnapshot(query(collection(db, "lessons"), where("ustazId", "==", uid), where("date", "==", today)), snap => {
