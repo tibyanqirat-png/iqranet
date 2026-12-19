@@ -45,6 +45,12 @@ h3{margin:20px 0 8px;font-size:16px}
 .msg{max-width:560px;background:var(--card);border:1px solid var(--line);border-radius:14px 14px 14px 4px;padding:10px 14px;margin:0 0 10px}
 .msg.new{border-color:var(--gold);background:var(--bg);font-weight:600}
 .msg small{display:block;color:var(--muted);font-weight:400;margin-top:4px}
+.msg{cursor:pointer}
+.mt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.msg.open .mt{display:block}
+.msg .tgl{display:none}
+.msg.open .tgl{display:block}
+.tgl{font-size:13px;color:var(--muted);font-weight:400;margin-top:8px}
 .soon{color:var(--muted)}
 @media(max-width:760px){.shell{grid-template-columns:1fr}}
 </style>
@@ -102,6 +108,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signOut, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, orderBy, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, EMAIL_DOMAIN } from "./config.js";
+import { ym, logHistory, heartMsg } from "./bars.js";
 
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const app2 = initializeApp(firebaseConfig, "second");
@@ -199,7 +206,8 @@ async function studentsPage() {
   const [a, b] = await Promise.all([getDocs(query(collection(db, "users"), where("role", "==", "student"))), getDocs(query(collection(db, "users"), where("role", "==", "ustaz")))]);
   slist = a.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.status !== "removed").sort((x, y) => x.name.localeCompare(y.name));
   ulist = b.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.status !== "removed");
-  $("stb").innerHTML = slist.length ? `<table class="tbl"><tr><th>Name (code)</th><th>Stage</th><th>Ustaz</th><th>Days</th><th>Time</th><th>Phone</th><th></th></tr>${slist.map(u => `<tr><td>${esc(u.name)} (${esc(u.code)})</td><td>${esc(u.stage)}</td><td>${esc(u.ustazName)}</td><td>${u.days.map(i => DAYS[i]).join(" ")}</td><td>${esc(u.period)} ${u.hour}:${esc(u.minute)}</td><td>${esc(u.phone)}</td><td><button class="lnk" data-e="${u.id}">Edit</button><button class="lnk d" data-r="${u.id}">Remove</button></td></tr>`).join("")}</table>` : `<p class="soon">No students yet. Add an ustaz first, then tap "Add student".</p>`;
+  const need = slist.filter(s => s.needsUstaz);
+  $("stb").innerHTML = (need.length ? `<div class="card"><b>Needs a new ustaz</b>${need.map(s => `<p style="margin:8px 0 0">${esc(s.name)} (${esc(s.code)}) <button class="lnk" data-e="${s.id}">Assign</button></p>`).join("")}</div>` : "") + (slist.length ? `<table class="tbl"><tr><th>Name (code)</th><th>Stage</th><th>Ustaz</th><th>Days</th><th>Time</th><th>Phone</th><th></th></tr>${slist.map(u => `<tr><td>${esc(u.name)} (${esc(u.code)})</td><td>${esc(u.stage)}</td><td>${esc(u.ustazName)}</td><td>${u.days.map(i => DAYS[i]).join(" ")}</td><td>${esc(u.period)} ${u.hour}:${esc(u.minute)}</td><td>${esc(u.phone)}</td><td><button class="lnk" data-e="${u.id}">Edit</button><button class="lnk d" data-r="${u.id}">Remove</button></td></tr>`).join("")}</table>` : `<p class="soon">No students yet. Add an ustaz first, then tap "Add student".</p>`);
   $("stb").onclick = e => { if (e.target.dataset.e) openS(e.target.dataset.e); if (e.target.dataset.r) removeUser(e.target.dataset.r, slist, studentsPage); };
 }
 
@@ -231,11 +239,21 @@ sf.addEventListener("submit", async e => {
     if (!u) throw { code: "nou" };
     if (days.length !== 5) throw { code: "days" };
     if (d.phone.length < 6) throw { code: "short" };
-    if (sEdit) await updateDoc(doc(db, "users", sEdit), d);
+    if (sEdit) {
+      const old = slist.find(x => x.id === sEdit) || {}, changed = old.ustazId !== u.id;
+      if (changed) d.ustazSince = ymd(new Date());
+      if (changed && old.needsUstaz) d.needsUstaz = false;
+      await updateDoc(doc(db, "users", sEdit), d);
+      if (changed && old.needsUstaz) {
+        const AM = ["ሰኞ","ማክሰኞ","ረቡዕ","ሐሙስ","አርብ","ቅዳሜ","እሁድ"], dd = days.map(i => AM[i]).join("፣ "), tm = `${period} ${hour}:${minute}`, tt = (u.type === "Ustaza" ? "ኡስታዛ " : "ኡስታዝ ") + u.name;
+        await note(sEdit, `ውድ ${d.name} አዲስ ኡስታዝ ተመድቦልዎታል። ${tt} ይባላሉ፣ የትምህርት ቀናትዎ ${dd} ሲሆኑ ሰዓቱም ${tm} ነው። ለተፈጠረው መጉላላት በድጋሚ ይቅርታ እንጠይቃለን፣ መልካም ቂርአት።`, "today", "Today's Lesson");
+        await note(u.id, `ውድ ${tt} አዲስ ተማሪ ተመድቦልዎታል። ተማሪ ${d.name} (${old.code}) ሲሆን የትምህርት ቀናት ${dd}፣ ሰዓቱም ${tm} ነው። መልካም ቂርአት።`, "students", "My Students");
+      }
+    }
     else {
       const a2 = getAuth(app2);
       const c = await createUserWithEmailAndPassword(a2, code + "@" + EMAIL_DOMAIN, d.phone.slice(-6));
-      await setDoc(doc(db, "users", c.user.uid), { ...d, code, role: "student", status: "active", testLessonPending: true, createdAt: serverTimestamp() });
+      await setDoc(doc(db, "users", c.user.uid), { ...d, code, role: "student", status: "active", testLessonPending: true, ustazSince: ymd(new Date()), createdAt: serverTimestamp() });
       await signOut(a2);
     }
     sdlg.close(); studentsPage();
@@ -259,14 +277,84 @@ async function removedPage() {
 
 let notes = [], fresh = new Set();
 const page = () => location.hash.slice(1) || "overview";
+let openM = new Set();
+view.addEventListener("click", e => { const m = e.target.closest(".msg"); if (!m) return; if (openM.has(m.dataset.id)) openM.delete(m.dataset.id); else openM.add(m.dataset.id); drawChat(); });
 function drawChat() {
   const el = $("chat"); if (page() !== "messages" || !el) return;
-  el.innerHTML = [...notes].reverse().map(n => `<div class="msg${fresh.has(n.id) ? " new" : ""}"><div>${esc(n.text)}</div><small>${n.createdAt ? n.createdAt.toDate().toLocaleString() : ""}${fresh.has(n.id) ? " · New" : ""}</small></div>`).join("") || '<p class="soon">No messages yet.</p>';
-  if (el.lastElementChild) el.lastElementChild.scrollIntoView();
+  el.innerHTML = notes.map(n => `<div class="msg${fresh.has(n.id) ? " new" : ""}${openM.has(n.id) ? " open" : ""}" data-id="${n.id}"><div class="mt">${esc(n.text)}</div><div class="tgl">ግልፅ ያልሆነ ነገር ካለ ከታች ያለውን የቴሌግራም ምልክት በመንካት አድሚኖችን አናግሩ</div><small>${n.createdAt ? n.createdAt.toDate().toLocaleString() : ""}${fresh.has(n.id) ? " · New" : ""}</small></div>`).join("") || '<p class="soon">No messages yet.</p>';
 }
 function readAll() { notes.filter(n => !n.read).forEach(n => { fresh.add(n.id); updateDoc(doc(db, "notifications", n.id), { read: true }); }); }
 function msgPage() { fresh = new Set(); view.innerHTML = `<h2>Messages · መልዕክት</h2><div id="chat"></div>`; readAll(); drawChat(); }
 $("bell").onclick = () => { location.hash = "messages"; };
+function note(to, text, action, label) { return setDoc(doc(collection(db, "notifications")), { userId: to, text, read: false, createdAt: serverTimestamp(), ...(action ? { action, actionLabel: label } : {}) }); }
+const SPLIT = fee => fee >= 2500 ? [1000, 1000, 200, 300] : [600, 600, 200, 100];
+function totals(ms, mine, att, last, tk) {
+  const dim = new Date(ms.getFullYear(), ms.getMonth() + 1, 0).getDate(), t = [0, 0, 0, 0];
+  mine.forEach(s => {
+    const sp = SPLIT(s.fee || 2500), c = new Date(s.activeFrom + "T00:00:00");
+    if (c.getFullYear() * 12 + c.getMonth() > ms.getFullYear() * 12 + ms.getMonth()) return;
+    for (let d = c >= ms ? c.getDate() : 1; d <= last; d++) {
+      const k = ymd(new Date(ms.getFullYear(), ms.getMonth(), d)), a = att.get(s.id + "|" + k);
+      if (a && (a.ustaz !== "present" || a.student === "permission")) continue;
+      if (k === tk && !a) continue;
+      sp.forEach((v, i) => t[i] += v / dim);
+    }
+  });
+  return t;
+}
+let pm = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+async function progressTable() {
+  const [us, st, at] = await Promise.all([byRole("ustaz"), byRole("student"), getDocs(collection(db, "attendance"))]);
+  const att = new Map(at.docs.map(d => [d.data().studentId + "|" + d.data().date, d.data()]));
+  const now = new Date(), cur = new Date(now.getFullYear(), now.getMonth(), 1), dim = new Date(pm.getFullYear(), pm.getMonth() + 1, 0).getDate(), tk = ymd(now), ti = (now.getDay() + 6) % 7, isCur = pm.getTime() === cur.getTime();
+  const rows = us.map(u => {
+    const mine = st.filter(s => s.ustazId === u.id && s.activeFrom && !s.testLessonPending);
+    const done = mine.filter(s => s.days.includes(ti) && s.activeFrom <= tk).every(s => att.has(s.id + "|" + tk));
+    const last = isCur ? (done ? now.getDate() : now.getDate() - 1) : pm < cur ? dim : 0;
+    return { u, t: totals(pm, mine, att, last, tk), pending: isCur && !done };
+  });
+  const sum = [0, 1, 2, 3].map(i => rows.reduce((a, r) => a + r.t[i], 0)), f = n => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  $("pt").innerHTML = `<div class="bar"><b>${pm.toLocaleString(undefined, { month: "long", year: "numeric" })}</b><div><button class="icon-btn" id="pmp" aria-label="Previous month">‹</button> <button class="icon-btn" id="pmn" aria-label="Next month">›</button></div></div><div class="wrap"><table class="tbl"><tr><th>Ustaz</th><th>For the ustaz</th><th>For the admin</th><th>For the madrasa</th><th>For advertising</th></tr>${rows.map(r => `<tr><td>${esc(r.u.name)}${r.pending ? ' <span class="soon">Today pending</span>' : ""}</td>${r.t.map(v => `<td>${f(v)}</td>`).join("")}</tr>`).join("")}<tr><td><b>Total (ETB)</b></td>${sum.map(v => `<td><b>${f(v)}</b></td>`).join("")}</tr></table></div>`;
+  $("pmp").onclick = () => { pm = new Date(pm.getFullYear(), pm.getMonth() - 1, 1); progressTable(); };
+  $("pmn").onclick = () => { pm = new Date(pm.getFullYear(), pm.getMonth() + 1, 1); progressTable(); };
+}
+
+async function sweep() {
+  const [us, st, at, ls] = await Promise.all([byRole("ustaz"), byRole("student"), getDocs(collection(db, "attendance")), getDocs(collection(db, "lessons"))]);
+  const att = new Map(at.docs.map(d => [d.data().studentId + "|" + d.data().date, d.data()]));
+  const have = new Set([...att.keys(), ...ls.docs.map(d => d.data().studentId + "|" + d.data().date)]);
+  const now = new Date(), ms = new Date(now.getFullYear(), now.getMonth(), 1), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), YM = ym(), lost = {};
+  for (const s of st) {
+    if (!s.activeFrom || s.testLessonPending || s.needsUstaz || !s.ustazId || s.blocked || !(Number(s.balance) > 0)) continue;
+    const from = new Date(Math.max(ms, new Date(s.activeFrom + "T00:00:00"), new Date((s.ustazSince || s.activeFrom) + "T00:00:00")));
+    for (const d = new Date(from); d < t0; d.setDate(d.getDate() + 1)) {
+      const k = ymd(d), key = s.id + "|" + k;
+      if (!s.days.includes((d.getDay() + 6) % 7) || have.has(key)) continue;
+      await setDoc(doc(db, "attendance", s.id + "_" + k), { date: k, studentId: s.id, ustazId: s.ustazId, ustaz: "absent", student: "" });
+      att.set(key, { ustaz: "absent", student: "" }); have.add(key);
+      (lost[s.ustazId] = lost[s.ustazId] || []).push({ s, k });
+    }
+  }
+  for (const [id, list] of Object.entries(lost)) {
+    const u = us.find(x => x.id === id); if (!u) continue;
+    const tt = (u.type === "Ustaza" ? "ኡስታዛ " : "ኡስታዝ ") + u.name;
+    let h = u.heartsMonth === YM ? (u.hearts ?? 5) : 5;
+    for (const { s, k } of list) {
+      if (h <= 0) break; h--;
+      await logHistory(db, id, "heart", `${k} · −1 ልብ፡ ተማሪ ${s.name} — ትምህርት አልተጀመረም`);
+      await note(id, heartMsg("ustaz", tt, s.name, k, h), "attendance", "Attendance");
+    }
+    if (h > 0) { await updateDoc(doc(db, "users", id), { hearts: h, heartsMonth: YM }); continue; }
+    await updateDoc(doc(db, "users", id), { hearts: 0, heartsMonth: YM, status: "removed", removedAt: serverTimestamp(), removedBy: "system", removeReason: "5 absences in a month" });
+    const mine = st.filter(s => s.ustazId === id), earned = totals(ms, mine.filter(s => s.activeFrom && !s.testLessonPending), att, now.getDate() - 1, ymd(now))[0];
+    for (const s of mine) {
+      await updateDoc(doc(db, "users", s.id), { needsUstaz: true });
+      await note(s.id, `ውድ ${s.name} ${tt} በወር ውስጥ መቅረት ከሚፈቀደው በላይ ስለቀሩ ሲስተሙ ከመድረሳው ቀንሷቸዋል፣ ሌላ ኡስታዝ እስክንመድብ ድረስ በትዕግስት ጠብቁን (ኡስታዝ እስክንመድብ ድረስ ባሉት ቀናት ውስጥ ምንም አይነት ክፍያ ተቀናሽ የማናደርግ መሆኑን እንገልፃለን) ስለተፈጠረው ክፍተት በጣም ይቅርታ፣ አዲስ ኡስታዝ በመደብን ቅፅበት መልዕክት ይደርሶታል።`);
+    }
+    await note("admin", `${tt} ልቦቹ አልቀው ታግደዋል። በዚህ ወር የሰሩት፦ ${earned.toFixed(2)} ብር። ${mine.length} ተማሪዎች አዲስ ኡስታዝ ይፈልጋሉ።`);
+  }
+}
+
 function run(f) { return f().catch(() => { view.innerHTML = '<p class="err">Couldn\'t load this page. Check your Firestore rules and connection.</p>'; }); }
 const byRole = async r => (await getDocs(query(collection(db, "users"), where("role", "==", r)))).docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.status !== "removed").sort((a, b) => a.name.localeCompare(b.name));
 const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -300,9 +388,10 @@ async function progressPage() {
 }
 
 async function paymentsPage() {
-  view.innerHTML = `<h2>Payments</h2><h3>Pending screenshots</h3><div class="wrap" id="pp">Loading…</div><h3>Student balances</h3><div class="wrap" id="pbal"></div>`;
+  view.innerHTML = `<h2>Payments</h2><h3>Pending screenshots</h3><div class="wrap" id="pp">Loading…</div><h3>Student balances</h3><div class="wrap" id="pbal"></div><h3>Payment progress</h3><div id="pt">Loading…</div>`;
   const [pe, st] = await Promise.all([getDocs(query(collection(db, "payments"), where("status", "==", "pending"))), byRole("student")]);
   const pend = pe.docs.map(d => ({ id: d.id, ...d.data() }));
+  progressTable().catch(() => { $("pt").innerHTML = '<p class="err">Couldn\'t load the progress table.</p>'; });
   $("pp").innerHTML = pend.length ? `<table class="tbl"><tr><th>Student</th><th>Amount</th><th>Screenshot</th><th></th></tr>${pend.map(p => `<tr><td>${esc(p.studentName)} (${esc(p.code)})</td><td>${esc(p.amount)} ETB</td><td>${/^data:image\//.test(p.screenshotUrl || "") ? `<img src="${esc(p.screenshotUrl)}" alt="Payment screenshot" style="width:120px;border-radius:6px">` : /^https?:/.test(p.screenshotUrl || "") ? `<a href="${esc(p.screenshotUrl)}" target="_blank" rel="noopener">View</a>` : "—"}</td><td><button class="lnk" data-ok="${p.id}">Approve</button><button class="lnk d" data-no="${p.id}">Reject</button></td></tr>`).join("")}</table>` : `<p class="soon">No pending payments.</p>`;
   $("pp").onclick = async e => {
     const id = e.target.dataset.ok || e.target.dataset.no; if (!id) return;
@@ -318,6 +407,7 @@ async function paymentsPage() {
       await updateDoc(doc(db, "payments", id), { status: "approved", paidAmount: amt, reviewedAt: serverTimestamp() });
       await updateDoc(doc(db, "users", p.studentId), { balance: old + amt, blocked: false, activeFrom: u.activeFrom || ymd(new Date()), balanceDate: reset ? ymd(new Date()) : u.balanceDate });
       await setDoc(doc(collection(db, "notifications")), { userId: p.studentId, text: `ክፍያዎ ተቀባይነት አግኝቷል፤ ${amt} ብር ወደ ሂሳብዎ ተጨምሯል። ትምህርትዎን መቀጠል ይችላሉ።`, read: false, createdAt: serverTimestamp() });
+      await logHistory(db, p.studentId, "money", `${ymd(new Date())} · +${amt} ብር፡ ክፍያዎ ተቀባይነት አግኝቷል`);
     } else {
       await updateDoc(doc(db, "payments", id), { status: "rejected", reviewedAt: serverTimestamp() });
       await setDoc(doc(collection(db, "notifications")), { userId: p.studentId, text: "የላኩት የክፍያ ስክሪንሾት ተቀባይነት አላገኘም። እባክዎ ትክክለኛውን ደረሰኝ እንደገና ይላኩ።", action: "payment", actionLabel: "Pay", read: false, createdAt: serverTimestamp() });
@@ -345,6 +435,7 @@ onAuthStateChanged(auth, async u => {
     if (page() === "messages") { readAll(); drawChat(); }
   });
   show();
+  sweep().catch(() => {});
 });
 </script>
 <script src="common.js"></script>
