@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ustaz · IqraNET Medresa</title>
+<link rel="icon" href="logo.png">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&family=Noto+Sans+Ethiopic:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+.stats{display:flex;gap:24px;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line);font-weight:600}
+.shell{flex:1;display:grid;grid-template-columns:220px minmax(0,1fr);min-height:0}
+nav{background:var(--card);border-right:1px solid var(--line);padding:14px 10px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+nav button{text-align:left;border:0;background:transparent;color:var(--ink);font:inherit;padding:9px 10px;border-radius:8px;cursor:pointer}
+nav button:hover{background:var(--bg)}
+nav button.on{background:var(--green);color:var(--on-green)}
+nav .out{margin-top:auto;color:var(--danger)}
+section#view{padding:24px;overflow:auto}
+h2{margin:0 0 16px;font-size:22px}h3{margin:20px 0 8px;font-size:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.lc{border:1px solid var(--line);border-left:6px solid var(--line);border-radius:12px;background:var(--card);padding:14px 16px;margin-bottom:12px;cursor:pointer}
+.lc.live{border-left-color:#2E9E4F}.lc.done{border-left-color:var(--green-2)}
+.hd{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:6px}
+.tag{background:var(--gold);color:#fff;border-radius:6px;padding:0 8px;font-size:12px}
+.lv{color:#2E9E4F;font-weight:600}
+.soon{color:var(--muted)}.err{color:var(--danger)}
+.lb input,dialog textarea,dialog select{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;padding:10px}
+.row2{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
+a.btn{display:inline-flex;align-items:center;text-decoration:none}
+.btn.g{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.tbl{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:14px}
+.tbl th,.tbl td{padding:10px 12px;text-align:center;border-bottom:1px solid var(--line)}
+.tbl td:first-child,.tbl th:first-child{text-align:left}
+.wrap{overflow-x:auto}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:20px;width:min(420px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog form,.col{display:grid;gap:12px}
+label{display:grid;gap:4px;font-weight:600;font-size:14px}
+.badge{position:relative}
+.badge i{position:absolute;top:-4px;right:-4px;background:var(--danger);color:#fff;font-style:normal;font-size:11px;min-width:18px;height:18px;border-radius:9px;display:none;align-items:center;justify-content:center}
+.stars{color:var(--gold)}
+.msg{max-width:560px;background:var(--card);border:1px solid var(--line);border-radius:14px 14px 14px 4px;padding:10px 14px;margin:0 0 10px}
+.msg.new{border-color:var(--gold);background:var(--bg);font-weight:600}
+.msg small{display:block;color:var(--muted);font-weight:400;margin-top:4px}
+.msg .btn{margin-top:8px;height:38px}
+@media(max-width:760px){.shell{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="logo.png" alt="IqraNET logo"><b>IqraNET Medresa</b><span>ኢቅራኔት መድረሳ</span></div>
+  <button class="icon-btn badge" id="bell" aria-label="Notifications">🔔<i id="cnt">0</i></button>
+  <button class="icon-btn" id="theme" aria-label="Toggle dark mode">◐</button>
+</header>
+<div class="stats"><span id="hearts">❤️</span><span id="earn">💰 0.00 ETB</span></div>
+<div class="shell"><nav id="nav"></nav><section id="view">Loading…</section></div>
+
+<dialog id="dlg"><h2 style="margin:0 0 12px">Feedback · አስተያየት</h2><div class="col"><button class="btn" data-fb="ok">በተሳካ ሁኔታ ቀርተናል</button><button class="btn g" data-fb="no">ተማሪው አልተገኘም</button></div></dialog>
+<dialog id="pdlg"><form id="pf"><h2 style="margin:0">Weekly progress · <span id="pn"></span></h2>
+  <label>Progress note<textarea name="note" rows="4" required></textarea></label>
+  <label>Rating<select name="rating" required><option value="">Choose…</option><option value="5">★★★★★</option><option value="4">★★★★☆</option><option value="3">★★★☆☆</option><option value="2">★★☆☆☆</option><option value="1">★☆☆☆☆</option></select></label>
+  <button class="btn">Submit · ላክ</button></form></dialog>
+<dialog id="ndlg"><h2 style="margin:0 0 12px">Notifications · ማሳወቂያ</h2><div id="nl"></div><div style="text-align:right;margin-top:12px"><button class="btn g" id="nx">Close</button></div></dialog>
+
+<script>
+(function(){var r=document.documentElement,k="iqranet-theme";try{var s=localStorage.getItem(k);if(s)r.setAttribute("data-theme",s)}catch(e){}
+document.getElementById("theme").onclick=function(){var d=r.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");var n=d==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem(k,n)}catch(e){}}})();
+</script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where, onSnapshot, increment, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { firebaseConfig } from "./config.js";
+
+const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id), view = $("view");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"], ICON = { present: "✅", absent: "❌", permission: "🅿️" };
+const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const monday = d => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); x.setHours(0, 0, 0, 0); return x; };
+const fmt = ms => { const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60, p = n => String(n).padStart(2, "0"); return (h ? h + ":" : "") + p(m) + ":" + p(s); };
+const today = ymd(new Date()), tIdx = (new Date().getDay() + 6) % 7;
+let me, uid, students = [], L = {}, perm = new Set(), myPerm = false, notes = [], openId = null, linkFor = null, wk = monday(new Date()), started = false;
+const autoDone = new Set(), page = () => location.hash.slice(1) || "today";
+const notify = (to, text) => addDoc(collection(db, "notifications"), { userId: to, text, read: false, createdAt: serverTimestamp() });
+const startOf = s => { const [h, m] = s.time24.split(":").map(Number), b = new Date(); b.setHours(5, 0, 0, 0); return new Date(b.getTime() + (((h * 60 + m) - 300 + 1440) % 1440) * 60000); };
+const todays = () => students.filter(s => s.days.includes(tIdx)).sort((a, b) => startOf(a) - startOf(b));
+
+const AND = /Android/i.test(navigator.userAgent), IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+const appLink = a => {
+  const web = a === "zoom" ? "https://zoom.us/meeting" : "https://meet.google.com/new", fb = "S.browser_fallback_url=" + encodeURIComponent(web);
+  if (AND) return a === "zoom" ? `intent://#Intent;scheme=zoomus;package=us.zoom.videomeetings;${fb};end` : `intent://meet.google.com/new#Intent;scheme=https;package=com.google.android.apps.tachyon;${fb};end`;
+  if (IOS) return a === "zoom" ? "zoomus://" : "googlemeet://";
+  return web;
+};
+const newTab = AND || IOS ? "" : 'target="_blank" rel="noopener"';
+
+const NAV = [["today","Today's Lessons"],["students","My Students"],["attendance","Attendance"],["progress","Progress"],["permission","Permission"],["payment","Payment"]];
+$("nav").innerHTML = NAV.map(([i, t]) => `<button data-p="${i}">${t}</button>`).join("") + `<button class="out" id="out">Logout · ውጣ</button>`;
+$("nav").addEventListener("click", e => { if (e.target.dataset.p) location.hash = e.target.dataset.p; });
+$("out").onclick = async () => { await signOut(auth); location.replace("index.html"); };
+window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+
+function show() {
+  document.querySelectorAll("nav button[data-p]").forEach(b => b.classList.toggle("on", b.dataset.p === page()));
+  const f = { today: renderToday, students: studentsPage, attendance: attPage, progress: progPage, permission: permPage, payment: payPage, messages: msgPage }[page()] || renderToday;
+  Promise.resolve(f()).catch(() => { view.innerHTML = '<p class="err">Couldn\'t load this page. Check your connection.</p>'; });
+}
+window.addEventListener("hashchange", show);
+
+/* ---------- Today's lessons ---------- */
+function card(s) {
+  const l = L[s.id], test = s.testLessonPending, busy = Object.values(L).some(x => x.status === "live" || x.needProgress);
+  let body = "", cls = "";
+  const blocked = !test && (s.blocked || Number(s.balance || 0) <= 0);
+  if (l && l.status === "ended") { cls = "done"; body = `<b>Completed</b> · ${l.feedback === "ok" ? "በተሳካ ሁኔታ ቀርተናል" : l.feedback === "auto" ? "Student didn't join (auto-ended)" : "ተማሪው አልተገኘም"}`; }
+  else if (l && l.status === "live") { cls = "live"; body = `<span class="lv">● Live</span> · ${l.joined ? "Student joined" : `Waiting for student · <span data-w="${s.id}"></span>`}${l.joined ? `<div style="margin-top:10px"><button class="btn" data-end="${s.id}">${l.test ? "End Test Lesson" : "End Lesson"} · ጨርስ</button></div>` : `<p class="soon" style="margin:8px 0 0">You can end the lesson once the student joins. If he doesn't join in 10 minutes, it ends automatically.</p>`}`; }
+  else if (perm.has(s.id)) body = `<span class="soon">Student is on permission today 🅿️</span>`;
+  else if (myPerm) body = `<span class="soon">You are on permission today 🅿️</span>`;
+  else if (blocked) body = `<span class="soon">Student is blocked (payment not approved)</span>`;
+  else {
+    body = `<span data-cd="${s.id}"></span>`;
+    if (openId === s.id) {
+      if (busy) body += `<p class="err">Finish your current lesson and feedback first.</p>`;
+      else if (linkFor === s.id) body += `<div class="lb"><div class="row2"><a class="btn g" href="${appLink("zoom")}" ${newTab}>Zoom</a><button type="button" class="btn g" data-hint="1">Meet</button></div><p class="soon" id="mh" hidden style="margin:0 0 8px">Open the Google Meet app, tap New meeting, then Get a link to share, copy it, come back here, and paste it below.</p><input id="lk" placeholder="Paste invite link here" inputmode="url"><div class="row2"><button class="btn" data-send="${s.id}">Send · ላክ</button></div></div>`;
+      else body += `<div class="row2"><button class="btn" data-start="${s.id}" data-sb="${s.id}" ${startOf(s) > Date.now() ? "disabled" : ""}>${test ? "Start Test Lesson" : "Start Lesson"}</button></div>`;
+    }
+  }
+  return `<div class="lc ${cls}" data-c="${s.id}"><div class="hd"><b>${esc(s.name)} (${esc(s.code)})</b>${test ? '<span class="tag">TEST</span>' : ""}<span class="soon">${esc(s.period)} ${s.hour}:${esc(s.minute)} · ${esc(s.stage)}</span></div>${body}</div>`;
+}
+function renderToday() {
+  const list = todays();
+  view.innerHTML = `<h2>Today's Lessons</h2>` + (list.length ? list.map(card).join("") : `<p class="soon">No lessons today.</p>`);
+}
+view.addEventListener("click", e => {
+  const t = e.target, b = t.closest("button");
+  if (b && b.dataset.hint) { $("mh").hidden = !$("mh").hidden; return; }
+  if (b && b.dataset.start) { linkFor = b.dataset.start; return renderToday(); }
+  if (b && b.dataset.send) return send(b.dataset.send);
+  if (b && b.dataset.end) { endId = b.dataset.end; return $("dlg").showModal(); }
+  if (t.closest("a") || t.closest(".lb") || page() !== "today") return;
+  const c = t.closest("[data-c]"); if (c) { openId = openId === c.dataset.c ? null : c.dataset.c; linkFor = null; renderToday(); }
+});
+let endId = null;
+$("dlg").addEventListener("click", async e => {
+  const fb = e.target.dataset.fb; if (!fb) return;
+  $("dlg").close();
+  const s = students.find(x => x.id === endId); if (s && L[s.id]) await finish(s, L[s.id], fb === "ok");
+});
+
+async function send(id) {
+  const s = students.find(x => x.id === id), link = $("lk").value.trim();
+  if (!/^https:\/\/([a-z0-9-]+\.)*(zoom\.us|meet\.google\.com)\//i.test(link)) return alert("Paste a valid Zoom or Google Meet link.");
+  await setDoc(doc(db, "lessons", id + "_" + today), { studentId: id, ustazId: uid, date: today, link, status: "live", joined: false, test: !!s.testLessonPending, startedAt: Date.now(), needProgress: false });
+  linkFor = null; openId = null;
+  notify(id, "መምህርዎ የዛሬን ትምህርት ሊንክ ልከዋል። በ10 ደቂቃ ውስጥ ይግቡ፣ ካልሆነ ትምህርቱ በራስ-ሰር ይዘጋል።");
+  notify("admin", `${me.name} → ${s.name}: ሊንክ ተልኳል።`);
+}
+
+async function penalty(s) {
+  const h = (s.hearts ?? 5) - 1; s.hearts = h;
+  await updateDoc(doc(db, "users", s.id), h <= 0 ? { hearts: 0, status: "removed", removedAt: serverTimestamp(), removedBy: "system", removeReason: "5 absences in a month" } : { hearts: increment(-1) });
+  await addDoc(collection(db, "warnings"), { userId: s.id, name: s.name, text: "ተማሪው ዛሬ አልተገኘም — አንድ ልብ ጠፍቷል።", createdAt: serverTimestamp() });
+  notify(s.id, h <= 0 ? "ልቦችዎ አልቀዋል። ከመድረሳው ተወግደዋል።" : `ዛሬ አልተገኙም። አንድ ልብ ጠፍቷል፤ ${h} ቀርቷል።`);
+}
+async function finish(s, l, ok, auto) {
+  const upd = { status: "ended", feedback: auto ? "auto" : ok ? "ok" : "absent", endedAt: Date.now(), needProgress: false };
+  if (!l.test) {
+    const stu = l.joined && ok ? "present" : "absent";
+    await setDoc(doc(db, "attendance", l.id), { date: today, studentId: s.id, ustazId: uid, ustaz: "present", student: stu });
+    if (stu === "absent") await penalty(s);
+    upd.needProgress = Math.max(...s.days) === tIdx;
+  } else if (l.joined && ok) { await updateDoc(doc(db, "users", s.id), { testLessonPending: false }); s.testLessonPending = false; }
+  await updateDoc(doc(db, "lessons", l.id), upd);
+  refreshStats();
+}
+
+/* ---------- Weekly progress (required after last lesson day) ---------- */
+const pdlg = $("pdlg"), pf = $("pf");
+pdlg.addEventListener("cancel", e => e.preventDefault());
+function checkProg() {
+  const l = Object.values(L).find(x => x.needProgress);
+  if (l && !pdlg.open) { $("pn").textContent = (students.find(s => s.id === l.studentId) || {}).name || ""; pf.dataset.sid = l.studentId; pdlg.showModal(); }
+}
+pf.addEventListener("submit", async e => {
+  e.preventDefault(); const sid = pf.dataset.sid;
+  await setDoc(doc(db, "progress", sid + "_" + ymd(monday(new Date()))), { studentId: sid, ustazId: uid, week: ymd(monday(new Date())), note: pf.elements.note.value.trim(), rating: Number(pf.elements.rating.value) });
+  await updateDoc(doc(db, "lessons", sid + "_" + today), { needProgress: false });
+  pf.reset(); pdlg.close();
+});
+
+/* ---------- Other pages ---------- */
+function studentsPage() {
+  view.innerHTML = `<h2>My Students</h2>` + (students.length ? students.map(s => `<div class="card" style="margin-bottom:8px">${esc(s.name)} (${esc(s.code)})</div>`).join("") : `<p class="soon">No students yet.</p>`);
+}
+async function attPage() {
+  const days = [...Array(7)].map((_, i) => { const d = new Date(wk); d.setDate(d.getDate() + i); return d; });
+  view.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px"><h2 style="margin:0">Attendance</h2><div><button class="icon-btn" id="pw" aria-label="Previous week">‹</button> <b>${ymd(days[0])} → ${ymd(days[6])}</b> <button class="icon-btn" id="nw" aria-label="Next week">›</button></div></div><div id="ab" class="wrap">Loading…</div>`;
+  $("pw").onclick = () => { wk.setDate(wk.getDate() - 7); attPage(); };
+  $("nw").onclick = () => { wk.setDate(wk.getDate() + 7); attPage(); };
+  const at = (await getDocs(query(collection(db, "attendance"), where("ustazId", "==", uid)))).docs.map(d => d.data());
+  $("ab").innerHTML = `<table class="tbl"><tr><th>Student</th>${DAYS.map(d => `<th>${d}</th>`).join("")}</tr>${students.map(s => `<tr><td>${esc(s.name)} (${esc(s.code)})</td>${days.map((d, i) => { if (!s.days.includes(i)) return `<td class="soon">–</td>`; const r = at.find(x => x.studentId === s.id && x.date === ymd(d)); return `<td>${r ? ICON[r.student] || "" : ""}</td>`; }).join("")}</tr>`).join("")}</table>`;
+}
+async function progPage() {
+  view.innerHTML = `<h2>Progress</h2><div id="pb">Loading…</div>`;
+  const pr = (await getDocs(query(collection(db, "progress"), where("ustazId", "==", uid)))).docs.map(d => d.data()).sort((a, b) => b.week.localeCompare(a.week));
+  $("pb").innerHTML = students.map(s => `<div class="card"><b>${esc(s.name)} (${esc(s.code)})</b>${pr.filter(p => p.studentId === s.id).map(p => { const r = Math.min(5, Number(p.rating) || 0); return `<p style="margin:8px 0 0"><span class="soon">${esc(p.week)}</span> <span class="stars">${"★".repeat(r)}${"☆".repeat(5 - r)}</span><br>${esc(p.note)}</p>`; }).join("") || `<p class="soon">No reports yet</p>`}</div>`).join("") || `<p class="soon">No students yet.</p>`;
+}
+async function permPage() {
+  const list = todays(); let closed = "";
+  if (!list.length) closed = "You have no lessons today.";
+  else if (myPerm) closed = "You already submitted permission for today.";
+  else if (Object.keys(L).length) closed = "A lesson already started today.";
+  else if (Date.now() >= startOf(list[0]) - 300000) closed = "Permission is closed. It closes 5 minutes before your first lesson.";
+  view.innerHTML = `<h2>Permission</h2>` + (closed ? `<p class="soon">${closed}</p>` : `<form id="pm" class="card"><label>Reason<textarea name="reason" rows="3" required></textarea></label><div class="row2"><button class="btn">Submit · ላክ</button></div></form>`) + `<h3>History</h3><div id="ph"></div>`;
+  if (!closed) $("pm").onsubmit = async e => {
+    e.preventDefault(); const reason = e.target.elements.reason.value.trim();
+    await setDoc(doc(db, "permissions", uid + "_" + today), { userId: uid, role: "ustaz", name: me.name, date: today, reason, createdAt: serverTimestamp() });
+    for (const s of list) { await setDoc(doc(db, "attendance", s.id + "_" + today), { date: today, studentId: s.id, ustazId: uid, ustaz: "permission", student: "" }); notify(s.id, "መምህርዎ ለዛሬ ፈቃድ ወስደዋል። ዛሬ ትምህርት አይኖርም።"); }
+    notify("admin", `${me.name} ለዛሬ ፈቃድ ወስደዋል፦ ${reason}`);
+    myPerm = true; permPage();
+  };
+  const h = (await getDocs(query(collection(db, "permissions"), where("userId", "==", uid)))).docs.map(d => d.data()).sort((a, b) => b.date.localeCompare(a.date));
+  $("ph").innerHTML = h.map(x => `<p style="margin:0 0 8px">${esc(x.date)} — ${esc(x.reason)}</p>`).join("") || `<p class="soon">None yet.</p>`;
+}
+async function payPage() {
+  view.innerHTML = `<h2>Payment</h2><div id="sl">Loading…</div>`;
+  const sl = (await getDocs(query(collection(db, "salaries"), where("ustazId", "==", uid)))).docs.map(d => d.data()).sort((a, b) => b.month.localeCompare(a.month));
+  $("sl").innerHTML = sl.map(x => `<div class="card"><b>${esc(x.month)}</b> · ${/^https?:/.test(x.screenshotUrl || "") ? `<a href="${esc(x.screenshotUrl)}" target="_blank" rel="noopener">View salary screenshot</a>` : "—"}</div>`).join("") || `<p class="soon">No salary screenshots yet.</p>`;
+}
+
+/* ---------- Hearts, earnings, bell ---------- */
+async function refreshStats() {
+  const n = Math.max(0, Math.min(5, me.hearts ?? 5));
+  $("hearts").textContent = "❤️".repeat(n) + "🖤".repeat(5 - n);
+  const ms = new Date(); ms.setDate(1); ms.setHours(0, 0, 0, 0);
+  const dim = new Date(ms.getFullYear(), ms.getMonth() + 1, 0).getDate(), td = new Date().getDate();
+  const at = (await getDocs(query(collection(db, "attendance"), where("ustazId", "==", uid)))).docs.map(d => d.data()).filter(a => a.date >= ymd(ms));
+  let total = 0;
+  students.forEach(s => {
+    if (s.blocked || s.testLessonPending || !s.activeFrom) return;
+    const share = (s.fee >= 2500 ? 1000 : 600) / dim, c = new Date(s.activeFrom + "T00:00:00"), from = c >= ms ? c.getDate() : 1;
+    for (let d = from; d <= td; d++) {
+      const key = ymd(new Date(ms.getFullYear(), ms.getMonth(), d)), a = at.find(x => x.studentId === s.id && x.date === key);
+      const paused = a && (a.ustaz !== "present" || a.student === "permission");
+      if (d === td ? (a && !paused) : !paused) total += share;
+    }
+  });
+  $("earn").textContent = "💰 " + total.toFixed(2) + " ETB";
+}
+let fresh = new Set();
+function drawChat() {
+  const el = $("chat"); if (page() !== "messages" || !el) return;
+  el.innerHTML = [...notes].reverse().map(n => `<div class="msg${fresh.has(n.id) ? " new" : ""}"><div>${esc(n.text)}</div>${n.action ? `<a class="btn" href="#${esc(n.action)}">${esc(n.actionLabel || "Open")}</a>` : ""}<small>${n.createdAt ? n.createdAt.toDate().toLocaleString() : ""}${fresh.has(n.id) ? " · New" : ""}</small></div>`).join("") || '<p class="soon">No messages yet.</p>';
+  if (el.lastElementChild) el.lastElementChild.scrollIntoView();
+}
+function readAll() { notes.filter(n => !n.read).forEach(n => { fresh.add(n.id); updateDoc(doc(db, "notifications", n.id), { read: true }); }); }
+function msgPage() { fresh = new Set(); view.innerHTML = `<h2>Messages · መልዕክት</h2><div id="chat"></div>`; readAll(); drawChat(); }
+$("bell").onclick = () => { location.hash = "messages"; };
+$("nx").onclick = () => $("ndlg").close();
+
+setInterval(() => {
+  document.querySelectorAll("[data-cd]").forEach(el => { const s = students.find(x => x.id === el.dataset.cd), ms = startOf(s) - Date.now(); el.textContent = ms > 0 ? "Starts in " + fmt(ms) : "Time reached — tap to start"; });
+  document.querySelectorAll("[data-sb]").forEach(b => { b.disabled = startOf(students.find(x => x.id === b.dataset.sb)) > Date.now(); });
+  document.querySelectorAll("[data-w]").forEach(el => { const l = L[el.dataset.w]; if (l) el.textContent = fmt(Math.max(0, l.startedAt + 600000 - Date.now())) + " left to join"; });
+  Object.entries(L).forEach(([sid, l]) => {
+    if (l.status === "live" && !l.joined && Date.now() > l.startedAt + 600000 && !autoDone.has(l.id)) { autoDone.add(l.id); const s = students.find(x => x.id === sid); if (s) finish(s, l, false, true); }
+  });
+}, 1000);
+
+onAuthStateChanged(auth, async u => {
+  if (!u) return location.replace("index.html");
+  if (started) return; started = true;
+  const s = await getDoc(doc(db, "users", u.uid));
+  if (!s.exists() || s.data().role !== "ustaz" || s.data().status === "removed") { await signOut(auth); return (location.href = "index.html"); }
+  uid = u.uid; me = s.data();
+  students = (await getDocs(query(collection(db, "users"), where("ustazId", "==", uid)))).docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.role === "student" && x.status !== "removed");
+  refreshStats();
+  onSnapshot(query(collection(db, "lessons"), where("ustazId", "==", uid), where("date", "==", today)), snap => {
+    L = {}; snap.docs.forEach(d => { L[d.data().studentId] = { id: d.id, ...d.data() }; });
+    if (page() === "today") renderToday(); checkProg();
+  });
+  onSnapshot(query(collection(db, "permissions"), where("date", "==", today)), snap => {
+    perm = new Set(); myPerm = false; snap.docs.forEach(d => { const x = d.data(); if (x.userId === uid) myPerm = true; else perm.add(x.userId); });
+    if (page() === "today") renderToday();
+  });
+  onSnapshot(query(collection(db, "notifications"), where("userId", "==", uid)), snap => {
+    notes = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    const n = notes.filter(x => !x.read).length; $("cnt").textContent = n; $("cnt").style.display = n ? "flex" : "none";
+    if (page() === "messages") { readAll(); drawChat(); }
+  });
+  show();
+});
+</script>
+<script src="common.js"></script>
+</body>
+</html>
