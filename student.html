@@ -76,6 +76,7 @@ import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/fi
 import { getFirestore, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, PAYMENT } from "./config.js";
 import { DESC, ym, logHistory, showBar } from "./bars.js";
+const logSafe = (...a) => logHistory(...a).catch(() => {});
 
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id), view = $("view");
@@ -195,7 +196,7 @@ async function permPage() {
     if (!me.testLessonPending) await setDoc(doc(db, "attendance", uid + "_" + today), { date: today, studentId: uid, ustazId: me.ustazId, ustaz: "", student: "permission" });
     notify(me.ustazId, `${me.name} ለዛሬ ፈቃድ ወስዷል። ዛሬ ትምህርት አይኖርም።`);
     notify("admin", `${me.name} ለዛሬ ፈቃድ ወስዷል፦ ${reason}`);
-    logHistory(db, me.ustazId, "money", `${today} · አልተጨመረም፡ ተማሪ ${me.name} ፈቃድ ወስዷል`);
+    logSafe(db, me.ustazId, "money", `${today} · አልተጨመረም፡ ተማሪ ${me.name} ፈቃድ ወስዷል`);
     myPerm = true; permPage();
   };
   const h = (await getDocs(query(collection(db, "permissions"), where("userId", "==", uid)))).docs.map(d => d.data()).sort((a, b) => b.date.localeCompare(a.date));
@@ -220,11 +221,11 @@ async function catchUp() {
   for (const d = new Date(from); d < end; d.setDate(d.getDate() + 1)) {
     if (b <= 0) break;
     const k = ymd(d), a = at.find(x => x.date === k);
-    if (a && a.student === "permission") { await logHistory(db, uid, "money", `${k} · አልተቀነሰም፡ ፈቃድ ወስደዋል`); continue; }
-    if (a && (a.ustaz === "absent" || a.ustaz === "permission")) { await logHistory(db, uid, "money", `${k} · አልተቀነሰም፡ ኡስታዙ ፈቃድ ወስደዋል ወይም ቀርተዋል`); continue; }
+    if (a && a.student === "permission") { logSafe(db, uid, "money", `${k} · አልተቀነሰም፡ ፈቃድ ወስደዋል`); continue; }
+    if (a && (a.ustaz === "absent" || a.ustaz === "permission")) { logSafe(db, uid, "money", `${k} · አልተቀነሰም፡ ኡስታዙ ፈቃድ ወስደዋል ወይም ቀርተዋል`); continue; }
     const per = (me.fee || 2500) / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     b = Math.max(0, b - per);
-    await logHistory(db, uid, "money", `${k} · −${per.toFixed(2)} ብር፡ የዕለቱ ክፍያ`);
+    logSafe(db, uid, "money", `${k} · −${per.toFixed(2)} ብር፡ የዕለቱ ክፍያ`);
   }
   const upd = { balance: b, balanceDate: ymd(end) }; if (b <= 0) upd.blocked = true;
   await updateDoc(doc(db, "users", uid), upd); Object.assign(me, upd);
