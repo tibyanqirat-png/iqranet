@@ -122,7 +122,7 @@ function card(s) {
     body = `<span data-cd="${s.id}"></span>`;
     if (openId === s.id) {
       if (busy) body += `<p class="err">Finish your current lesson and feedback first.</p>`;
-      else if (linkFor === s.id) body += `<div class="lb"><div class="row2"><a class="btn g" href="${appLink("zoom")}" ${newTab}>Zoom</a><a class="btn g" href="${appLink("meet")}" ${newTab}>Meet</a></div><input id="lk" placeholder="Paste invite link here" inputmode="url"><div class="row2"><button class="btn" data-send="${s.id}">Send · ላክ</button></div></div>`;
+      else if (linkFor === s.id) body += `<div class="lb"><div class="row2"><a class="btn g" href="${appLink("zoom")}" ${newTab}>Zoom</a><button type="button" class="btn g" data-hint="1">Meet</button></div><p class="soon" id="mh" hidden style="margin:0 0 8px">Open the Google Meet app, tap New meeting, then Get a link to share, copy it, come back here, and paste it below.</p><input id="lk" placeholder="Paste invite link here" inputmode="url"><div class="row2"><button class="btn" data-send="${s.id}">Send · ላክ</button></div></div>`;
       else body += `<div class="row2"><button class="btn" data-start="${s.id}" data-sb="${s.id}" ${startOf(s) > Date.now() ? "disabled" : ""}>${test ? "Start Test Lesson" : "Start Lesson"}</button></div>`;
     }
   }
@@ -134,6 +134,7 @@ function renderToday() {
 }
 view.addEventListener("click", e => {
   const t = e.target, b = t.closest("button");
+  if (b && b.dataset.hint) { $("mh").hidden = !$("mh").hidden; return; }
   if (b && b.dataset.start) { linkFor = b.dataset.start; return renderToday(); }
   if (b && b.dataset.send) return send(b.dataset.send);
   if (b && b.dataset.end) { endId = b.dataset.end; return $("dlg").showModal(); }
