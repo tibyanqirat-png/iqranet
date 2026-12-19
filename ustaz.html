@@ -80,6 +80,7 @@ import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/fi
 import { getFirestore, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where, onSnapshot, increment, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 import { DESC, ym, logHistory, heartMsg, showBar } from "./bars.js";
+const logSafe = (...a) => logHistory(...a).catch(() => {});
 
 const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
 const $ = id => document.getElementById(id), view = $("view");
@@ -172,7 +173,7 @@ async function penalty(s) {
   const h = (s.hearts ?? 5) - 1; s.hearts = h;
   await updateDoc(doc(db, "users", s.id), h <= 0 ? { hearts: 0, status: "removed", removedAt: serverTimestamp(), removedBy: "system", removeReason: "5 absences in a month" } : { hearts: increment(-1) });
   await addDoc(collection(db, "warnings"), { userId: s.id, name: s.name, text: "ተማሪው ዛሬ አልተገኘም — አንድ ልብ ጠፍቷል።", createdAt: serverTimestamp() });
-  await logHistory(db, s.id, "heart", `${today} · −1 ልብ፡ በቀን ${today} ያለ ፈቃድ አልተገኙም`);
+  logSafe(db, s.id, "heart", `${today} · −1 ልብ፡ በቀን ${today} ያለ ፈቃድ አልተገኙም`);
   if (h > 0) return notify(s.id, heartMsg("student", "", s.name, today, h), "attendance", "Attendance");
   const fu = (await getDoc(doc(db, "users", s.id))).data() || {};
   notify(s.id, "ልቦችዎ አልቀዋል። ከመድረሳው ተቀንሰዋል፤ ቀሪ ገንዘብዎ ይመለስልዎታል።");
@@ -184,11 +185,11 @@ async function finish(s, l, ok, auto) {
     const stu = l.joined && ok ? "present" : "absent";
     await setDoc(doc(db, "attendance", l.id), { date: today, studentId: s.id, ustazId: uid, ustaz: "present", student: stu });
     const dim = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-    logHistory(db, uid, "money", `${today} · +${((s.fee >= 2500 ? 1000 : 600) / dim).toFixed(2)} ብር፡ ከ${s.name} ጋር ትምህርት ተጠናቋል`);
+    logSafe(db, uid, "money", `${today} · +${((s.fee >= 2500 ? 1000 : 600) / dim).toFixed(2)} ብር፡ ከ${s.name} ጋር ትምህርት ተጠናቋል`);
     if (stu === "absent") await penalty(s);
     upd.needProgress = Math.max(...s.days) === tIdx;
   } else {
-    logHistory(db, uid, "money", `${today} · አልተጨመረም፡ የሙከራ ትምህርት ነበር`);
+    logSafe(db, uid, "money", `${today} · አልተጨመረም፡ የሙከራ ትምህርት ነበር`);
     if (l.joined && ok) { await updateDoc(doc(db, "users", s.id), { testLessonPending: false }); s.testLessonPending = false; }
   }
   await updateDoc(doc(db, "lessons", l.id), upd);
@@ -238,7 +239,7 @@ async function permPage() {
     await setDoc(doc(db, "permissions", uid + "_" + today), { userId: uid, role: "ustaz", name: me.name, date: today, reason, createdAt: serverTimestamp() });
     for (const s of list) { await setDoc(doc(db, "attendance", s.id + "_" + today), { date: today, studentId: s.id, ustazId: uid, ustaz: "permission", student: "" }); notify(s.id, "መምህርዎ ለዛሬ ፈቃድ ወስደዋል። ዛሬ ትምህርት አይኖርም።"); }
     notify("admin", `${me.name} ለዛሬ ፈቃድ ወስደዋል፦ ${reason}`);
-    logHistory(db, uid, "money", `${today} · አልተጨመረም፡ እርስዎ ፈቃድ ወስደዋል`);
+    logSafe(db, uid, "money", `${today} · አልተጨመረም፡ እርስዎ ፈቃድ ወስደዋል`);
     myPerm = true; permPage();
   };
   const h = (await getDocs(query(collection(db, "permissions"), where("userId", "==", uid)))).docs.map(d => d.data()).sort((a, b) => b.date.localeCompare(a.date));
