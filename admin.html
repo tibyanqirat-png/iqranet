@@ -313,6 +313,7 @@ function totals(ms, mine, att, last, tk) {
   return t;
 }
 let pm = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+const COUNT_FROM = "2026-12-21";
 async function progressTable() {
   const [us, st, at] = await Promise.all([byRole("ustaz"), byRole("student"), getDocs(collection(db, "attendance"))]);
   const att = new Map(at.docs.map(d => [d.data().studentId + "|" + d.data().date, d.data()]));
@@ -336,7 +337,7 @@ async function sweep() {
   const now = new Date(), ms = new Date(now.getFullYear(), now.getMonth(), 1), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), YM = ym(), lost = {};
   for (const s of st) {
     if (!s.activeFrom || s.testLessonPending || s.needsUstaz || !s.ustazId || s.blocked || !(Number(s.balance) > 0)) continue;
-    const from = new Date(Math.max(ms, new Date(s.activeFrom + "T00:00:00"), new Date((s.ustazSince || s.activeFrom) + "T00:00:00")));
+    const from = new Date(Math.max(ms, new Date(s.activeFrom + "T00:00:00"), new Date((s.ustazSince || s.activeFrom) + "T00:00:00"), new Date(COUNT_FROM + "T00:00:00")));
     for (const d = new Date(from); d < t0; d.setDate(d.getDate() + 1)) {
       const k = ymd(d), key = s.id + "|" + k;
       if (!s.days.includes((d.getDay() + 6) % 7) || have.has(key)) continue;
