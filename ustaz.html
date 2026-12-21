@@ -166,7 +166,7 @@ async function send(id) {
   if (!/^https:\/\/([a-z0-9-]+\.)*(zoom\.us|meet\.google\.com)\//i.test(link)) return alert("Paste a valid Zoom or Google Meet link.");
   await setDoc(doc(db, "lessons", id + "_" + today), { studentId: id, ustazId: uid, date: today, link, status: "live", joined: false, test: !!s.testLessonPending, startedAt: Date.now(), needProgress: false });
   linkFor = null; openId = null;
-  notify(id, "መምህርዎ የዛሬን ትምህርት ሊንክ ልከዋል። በ10 ደቂቃ ውስጥ ይግቡ፣ ካልሆነ ትምህርቱ በራሱ ይዘጋል።", "today", "Today's Lesson");
+  notify(id, "መምህርዎ የዛሬን ትምህርት ሊንክ ልከዋል። በ10 ደቂቃ ውስጥ ይግቡ፣ ካልሆነ ትምህርቱ በራስ-ሰር ይዘጋል።", "today", "Today's Lesson");
   notify("admin", `${me.name} → ${s.name}: ሊንክ ተልኳል።`);
 }
 
@@ -248,8 +248,9 @@ async function permPage() {
 }
 async function payPage() {
   view.innerHTML = `<h2>Payment</h2><div id="sl">Loading…</div>`;
-  const sl = (await getDocs(query(collection(db, "salaries"), where("ustazId", "==", uid)))).docs.map(d => d.data()).sort((a, b) => b.month.localeCompare(a.month));
-  $("sl").innerHTML = sl.map(x => `<div class="card"><b>${esc(x.month)}</b> · ${/^https?:/.test(x.screenshotUrl || "") ? `<a href="${esc(x.screenshotUrl)}" target="_blank" rel="noopener">View salary screenshot</a>` : "—"}</div>`).join("") || `<p class="soon">No salary screenshots yet.</p>`;
+  const rs = (await getDocs(query(collection(db, "reports"), where("ustazId", "==", uid)))).docs.map(d => d.data()).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+  const img = (u, t) => /^data:image\//.test(u || "") ? `<p class="soon" style="margin:10px 0 4px">${t}</p><img src="${esc(u)}" alt="${t}" style="max-width:100%;border-radius:8px">` : "";
+  $("sl").innerHTML = rs.map(x => `<div class="card"><b>${esc(x.from)} → ${esc(x.to)}</b> · ${x.status === "paid" ? "Paid ✅" : "Pending"}<div class="wrap" style="margin-top:8px"><table class="tbl"><tr><th>Student</th><th>Days</th><th>ETB</th></tr>${x.rows.map(r => `<tr><td>${esc(r.code)}</td><td>${r.days}</td><td>${Number(r.amount).toFixed(2)}</td></tr>`).join("")}<tr><td><b>Total</b></td><td></td><td><b>${Number(x.total).toFixed(2)}</b></td></tr></table></div>${img(x.paymentImg, "Payment screenshot")}${img(x.reportImg, "Report picture")}</div>`).join("") || `<p class="soon">No salary reports yet.</p>`;
 }
 
 /* ---------- Hearts, earnings, bell ---------- */
@@ -263,7 +264,7 @@ async function refreshStats() {
   students.forEach(s => {
     if (s.blocked || s.testLessonPending || !s.activeFrom) return;
     const share = (s.fee >= 2500 ? 1000 : 600) / dim, c = new Date(s.activeFrom + "T00:00:00"), from = c >= ms ? c.getDate() : 1;
-    for (let d = from; d <= td; d++) {
+    for (let d = Math.max(from, me.paidUntil && me.paidUntil >= ymd(ms) ? Number(me.paidUntil.slice(8)) + 1 : 1); d <= td; d++) {
       const key = ymd(new Date(ms.getFullYear(), ms.getMonth(), d)), a = at.find(x => x.studentId === s.id && x.date === key);
       const paused = a && (a.ustaz !== "present" || a.student === "permission");
       if (d === td ? (a && !paused) : !paused) total += share;
