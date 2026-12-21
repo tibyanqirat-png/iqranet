@@ -4,6 +4,8 @@ if (!admin.apps.length) {
   admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
 }
 const db = admin.firestore(), FV = admin.firestore.FieldValue;
+// Missed lessons are counted only from this day. From next month on, the whole month counts again.
+const COUNT_FROM = "2026-12-21";
 
 const eat = () => new Date(new Date().toLocaleString("en-US", { timeZone: "Africa/Addis_Ababa" }));
 const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -58,7 +60,7 @@ async function run() {
 
   for (const s of students) {
     if (!s.activeFrom || s.testLessonPending || s.needsUstaz || !s.ustazId || s.blocked || !(Number(s.balance) > 0)) continue;
-    const from = new Date(Math.max(ms, new Date(s.activeFrom + "T00:00:00"), new Date((s.ustazSince || s.activeFrom) + "T00:00:00")));
+    const from = new Date(Math.max(ms, new Date(s.activeFrom + "T00:00:00"), new Date((s.ustazSince || s.activeFrom) + "T00:00:00"), new Date(COUNT_FROM + "T00:00:00")));
     for (const d = new Date(from); d < t0; d.setDate(d.getDate() + 1)) {
       const k = ymd(d), key = s.id + "|" + k;
       if (!(s.days || []).includes((d.getDay() + 6) % 7) || have.has(key)) continue;
