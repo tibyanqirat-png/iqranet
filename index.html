@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IqraNET Medresa</title>
+<link rel="icon" href="logo.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0F4C3A">
+<link rel="apple-touch-icon" href="logo.png">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&family=Noto+Sans+Ethiopic:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+main{flex:1;display:flex}
+.panel{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 20px}
+form{width:100%;max-width:360px;display:grid;gap:16px}
+h1{font-size:26px;margin:0 0 4px}
+label{display:grid;gap:6px;font-weight:600;font-size:14px}
+input{height:46px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;padding:0 14px}
+.btn.g{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.msg{min-height:22px;margin:0;color:var(--danger);font-size:14px}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><img src="logo.png" alt="IqraNET logo"><b>IqraNET Medresa</b><span>ኢቅራኔት መድረሳ</span></div>
+  <button class="icon-btn" id="theme" aria-label="Toggle dark mode">◐</button>
+</header>
+<main>
+  <section class="panel">
+    <form id="f" autocomplete="on">
+      <h1>Login · ግባ</h1>
+      <label>Code · ኮድ<input id="code" required autocomplete="username"></label>
+      <label>Password · የይለፍ ቃል<input id="pw" type="password" required autocomplete="current-password"></label>
+      <p class="msg" id="msg" role="alert"></p>
+      <button class="btn" id="go">ግባ</button>
+      <button type="button" class="btn g" id="inst" hidden>Install the IqraNET app</button>
+      <p id="ih" hidden style="font-size:14px;color:var(--muted);margin:0">To install on iPhone: tap Share, then "Add to Home Screen".</p>
+    </form>
+  </section>
+</main>
+<script>
+(function(){var r=document.documentElement,k="iqranet-theme";try{var s=localStorage.getItem(k);if(s)r.setAttribute("data-theme",s)}catch(e){}
+document.getElementById("theme").onclick=function(){var d=r.getAttribute("data-theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");var n=d==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem(k,n)}catch(e){}}})();
+</script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { firebaseConfig, EMAIL_DOMAIN, PAGES } from "./config.js";
+
+const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id), msg = $("msg"), go = $("go");
+
+async function route(user) {
+  const snap = await getDoc(doc(db, "users", user.uid));
+  const u = snap.exists() ? snap.data() : null;
+  if (!u || !PAGES[u.role]) { await signOut(auth); throw new Error("none"); }
+  if (u.status === "removed") { await signOut(auth); throw new Error("removed"); }
+  location.replace(PAGES[u.role]);
+}
+
+$("f").addEventListener("submit", async e => {
+  e.preventDefault(); msg.textContent = ""; go.disabled = true;
+  try {
+    const c = $("code").value.trim().toLowerCase();
+    const email = c.includes("@") ? c : c + "@" + EMAIL_DOMAIN;
+    const cred = await signInWithEmailAndPassword(auth, email, $("pw").value);
+    await route(cred.user);
+  } catch (err) {
+    msg.textContent = err.message === "removed" ? "መለያዎ ተሰርዟል። እባክዎ አስተዳዳሪውን ያነጋግሩ።"
+      : err.message === "none" ? "መለያው አልተገኘም። አስተዳዳሪውን ያነጋግሩ።"
+      : "ኮድ ወይም የይለፍ ቃል ትክክል አይደለም።";
+    go.disabled = false;
+  }
+});
+
+onAuthStateChanged(auth, u => { if (u) route(u).catch(() => {}); });
+</script>
+<script>
+(function(){var ev,b=document.getElementById("inst");
+if(matchMedia("(display-mode: standalone)").matches||navigator.standalone)return;
+addEventListener("beforeinstallprompt",function(e){e.preventDefault();ev=e;b.hidden=false});
+b.onclick=function(){if(ev){ev.prompt();ev=null;b.hidden=true}};
+if(/iphone|ipad|ipod/i.test(navigator.userAgent))document.getElementById("ih").hidden=false})();
+</script>
+<script src="common.js"></script>
+</body>
+</html>
