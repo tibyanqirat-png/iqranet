@@ -166,7 +166,7 @@ async function send(id) {
   if (!/^https:\/\/([a-z0-9-]+\.)*(zoom\.us|meet\.google\.com)\//i.test(link)) return alert("Paste a valid Zoom or Google Meet link.");
   await setDoc(doc(db, "lessons", id + "_" + today), { studentId: id, ustazId: uid, date: today, link, status: "live", joined: false, test: !!s.testLessonPending, startedAt: Date.now(), needProgress: false });
   linkFor = null; openId = null;
-  notify(id, "መምህርዎ የዛሬን ትምህርት ሊንክ ልከዋል። በ10 ደቂቃ ውስጥ ይግቡ፣ ካልሆነ ትምህርቱ በራስ-ሰር ይዘጋል።", "today", "Today's Lesson");
+  notify(id, "መምህርዎ የዛሬን ትምህርት ሊንክ ልከዋል። በ10 ደቂቃ ውስጥ ይግቡ፣ ካልሆነ ትምህርቱ በራሱ ይዘጋል።", "today", "Today's Lesson");
   notify("admin", `${me.name} → ${s.name}: ሊንክ ተልኳል።`);
 }
 
