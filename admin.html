@@ -51,6 +51,7 @@ h3{margin:20px 0 8px;font-size:16px}
 .bd.up{border:1px solid var(--line);color:var(--muted)}
 .bd.miss{border:1px solid var(--danger);color:var(--danger)}
 .bd.p{background:var(--gold);color:#fff}
+#rdlg{width:min(560px,94vw)}
 .sum{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 14px;font-size:14px;color:var(--muted)}
 .msg{cursor:pointer}
 .mt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -105,6 +106,8 @@ h3{margin:20px 0 8px;font-size:16px}
     <div class="row"><button type="button" class="btn g" id="scancel">Cancel · ሰርዝ</button><button class="btn" id="ssave">Save · አስቀምጥ</button></div>
   </form>
 </dialog>
+
+<dialog id="rdlg"></dialog>
 
 <script>
 (function(){var r=document.documentElement,k="iqranet-theme";try{var s=localStorage.getItem(k);if(s)r.setAttribute("data-theme",s)}catch(e){}
@@ -277,11 +280,12 @@ async function removedPage() {
   view.innerHTML = `<h2>Removed</h2><div class="wrap" id="rtb">Loading…</div>`;
   const s = await getDocs(query(collection(db, "users"), where("status", "==", "removed")));
   const r = s.docs.map(d => ({ id: d.id, ...d.data() }));
-  $("rtb").innerHTML = r.length ? `<table class="tbl"><tr><th>Name (code)</th><th>Role</th><th>Reason</th><th>Date</th><th></th></tr>${r.map(u => `<tr><td>${esc(u.name)} (${esc(u.code)})</td><td>${esc(u.role)}</td><td>${esc(u.removeReason || (u.removedBy === "admin" ? "Removed by admin" : "Automatic"))}</td><td>${u.removedAt ? u.removedAt.toDate().toLocaleDateString() : ""}</td><td><button class="lnk" data-b="${u.id}">Restore</button><button class="lnk d" data-d="${u.id}">Delete permanently</button></td></tr>`).join("")}</table>` : `<p class="soon">Nobody is removed.</p>`;
+  $("rtb").innerHTML = r.length ? `<table class="tbl"><tr><th>Name (code)</th><th>Role</th><th>Reason</th><th>Date</th><th></th></tr>${r.map(u => `<tr><td>${esc(u.name)} (${esc(u.code)})</td><td>${esc(u.role)}</td><td>${esc(u.removeReason || (u.removedBy === "admin" ? "Removed by admin" : "Automatic"))}</td><td>${u.removedAt ? u.removedAt.toDate().toLocaleDateString() : ""}</td><td><button class="lnk" data-b="${u.id}">Restore</button><button class="lnk d" data-d="${u.id}">Delete permanently</button>${u.role === "ustaz" ? `<button class="lnk" data-rp="${u.id}">Create report</button>` : ""}</td></tr>`).join("")}</table>` : `<p class="soon">Nobody is removed.</p>`;
   $("rtb").onclick = async e => {
     const t = e.target.dataset;
     if (t.b && confirm("Restore this person?")) { await updateDoc(doc(db, "users", t.b), { status: "active", restoredAt: serverTimestamp() }); removedPage(); }
     else if (t.d && confirm("Delete permanently? This cannot be undone.")) { await deleteDoc(doc(db, "users", t.d)); removedPage(); }
+    else if (t.rp) createReport(t.rp).catch(() => alert("Couldn't create the report."));
   };
 }
 
@@ -297,7 +301,8 @@ function readAll() { notes.filter(n => !n.read).forEach(n => { fresh.add(n.id); 
 function msgPage() { fresh = new Set(); view.innerHTML = `<h2>Messages · መልዕክት</h2><div id="chat"></div>`; readAll(); drawChat(); }
 $("bell").onclick = () => { location.hash = "messages"; };
 function note(to, text, action, label) { const ref = doc(collection(db, "notifications")); return setDoc(ref, { userId: to, text, read: false, createdAt: serverTimestamp(), ...(action ? { action, actionLabel: label } : {}) }).then(() => push(auth, ref.id)); }
-const SPLIT = fee => fee >= 2500 ? [1000, 1000, 200, 300] : [600, 600, 200, 100];
+// column order: ustaz, admin, madrasa, advertising
+const SPLIT = fee => fee >= 2500 ? [1000, 200, 1000, 300] : [600, 200, 600, 100];
 function totals(ms, mine, att, last, tk) {
   const dim = new Date(ms.getFullYear(), ms.getMonth() + 1, 0).getDate(), t = [0, 0, 0, 0];
   mine.forEach(s => {
@@ -325,9 +330,10 @@ async function progressTable() {
     return { u, t: totals(pm, mine, att, last, tk), pending: isCur && !done };
   });
   const sum = [0, 1, 2, 3].map(i => rows.reduce((a, r) => a + r.t[i], 0)), f = n => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  $("pt").innerHTML = `<div class="bar"><b>${pm.toLocaleString(undefined, { month: "long", year: "numeric" })}</b><div><button class="icon-btn" id="pmp" aria-label="Previous month">‹</button> <button class="icon-btn" id="pmn" aria-label="Next month">›</button></div></div><div class="wrap"><table class="tbl"><tr><th>Ustaz</th><th>For the ustaz</th><th>For the admin</th><th>For the madrasa</th><th>For advertising</th></tr>${rows.map(r => `<tr><td>${esc(r.u.name)}${r.pending ? ' <span class="soon">Today pending</span>' : ""}</td>${r.t.map(v => `<td>${f(v)}</td>`).join("")}</tr>`).join("")}<tr><td><b>Total (ETB)</b></td>${sum.map(v => `<td><b>${f(v)}</b></td>`).join("")}</tr></table></div>`;
+  $("pt").innerHTML = `<div class="bar"><b>${pm.toLocaleString(undefined, { month: "long", year: "numeric" })}</b><div><button class="icon-btn" id="pmp" aria-label="Previous month">‹</button> <button class="icon-btn" id="pmn" aria-label="Next month">›</button></div></div><div class="wrap"><table class="tbl"><tr><th>Ustaz</th><th>For the ustaz</th><th>For the admin</th><th>For the madrasa</th><th>For advertising</th><th></th></tr>${rows.map(r => `<tr><td>${esc(r.u.name)}${r.pending ? ' <span class="soon">Today pending</span>' : ""}</td>${r.t.map(v => `<td>${f(v)}</td>`).join("")}<td><button class="lnk" data-rep="${r.u.id}">Create report</button></td></tr>`).join("")}<tr><td><b>Total (ETB)</b></td>${sum.map(v => `<td><b>${f(v)}</b></td>`).join("")}<td></td></tr></table></div>`;
   $("pmp").onclick = () => { pm = new Date(pm.getFullYear(), pm.getMonth() - 1, 1); progressTable(); };
   $("pmn").onclick = () => { pm = new Date(pm.getFullYear(), pm.getMonth() + 1, 1); progressTable(); };
+  $("pt").onclick = e => { if (e.target.dataset.rep) createReport(e.target.dataset.rep).catch(() => alert("Couldn't create the report.")); };
 }
 
 async function sweep() {
@@ -399,6 +405,85 @@ async function overviewPage() {
   draw();
 }
 
+let curRep = null, repList = [];
+const toData = file => new Promise((res, rej) => {
+  const img = new Image(), u = URL.createObjectURL(file);
+  img.onload = () => { const k = Math.min(1, 900 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = img.width * k; c.height = img.height * k; c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL("image/jpeg", .6)); };
+  img.onerror = rej; img.src = u;
+});
+function report(ms, mine, att, fromDay, last, tk) {
+  const dim = new Date(ms.getFullYear(), ms.getMonth() + 1, 0).getDate(), rows = [];
+  mine.forEach(s => {
+    const c = new Date(s.activeFrom + "T00:00:00");
+    if (c.getFullYear() * 12 + c.getMonth() > ms.getFullYear() * 12 + ms.getMonth()) return;
+    let days = 0;
+    for (let d = Math.max(fromDay, c >= ms ? c.getDate() : 1); d <= last; d++) {
+      const k = ymd(new Date(ms.getFullYear(), ms.getMonth(), d)), a = att.get(s.id + "|" + k);
+      if (a && (a.ustaz !== "present" || a.student === "permission")) continue;
+      if (k === tk && !a) continue;
+      days++;
+    }
+    if (days) rows.push({ code: s.code, days, amount: days * (s.fee >= 2500 ? 1000 : 600) / dim });
+  });
+  return { rows, total: rows.reduce((a, r) => a + r.amount, 0) };
+}
+async function createReport(ustazId) {
+  const [us, ss, at] = await Promise.all([getDoc(doc(db, "users", ustazId)), getDocs(query(collection(db, "users"), where("role", "==", "student"))), getDocs(collection(db, "attendance"))]);
+  const u = { id: ustazId, ...us.data() }, att = new Map(at.docs.map(d => [d.data().studentId + "|" + d.data().date, d.data()]));
+  const now = new Date(), ms = new Date(now.getFullYear(), now.getMonth(), 1), tk = ymd(now), ti = (now.getDay() + 6) % 7;
+  const mine = ss.docs.map(d => ({ id: d.id, ...d.data() })).filter(s => s.ustazId === ustazId && s.activeFrom && !s.testLessonPending);
+  const done = mine.filter(s => s.days.includes(ti) && s.activeFrom <= tk && s.status !== "removed").every(s => att.has(s.id + "|" + tk));
+  const last = done ? now.getDate() : now.getDate() - 1;
+  const pu = u.paidUntil && u.paidUntil >= ymd(ms) ? Number(u.paidUntil.slice(8)) + 1 : 1;
+  const r = report(ms, mine, att, pu, last, tk);
+  openReport({ ustazId, ustazName: u.name, month: ym(), from: ymd(new Date(ms.getFullYear(), ms.getMonth(), pu)), to: ymd(new Date(ms.getFullYear(), ms.getMonth(), Math.max(last, pu - 1))), rows: r.rows, total: r.total });
+}
+function openReport(rep) {
+  curRep = rep; const d = $("rdlg"), paid = rep.status === "paid", days = rep.rows.reduce((a, r) => a + r.days, 0);
+  d.innerHTML = `<h3 style="margin:0 0 4px">${esc(rep.ustazName)}</h3><p class="soon" style="margin:0 0 10px">${esc(rep.from)} → ${esc(rep.to)}</p><div class="wrap"><table class="tbl"><tr><th>Student</th><th>Days</th><th>ETB</th></tr>${rep.rows.map(r => `<tr><td>${esc(r.code)}</td><td>${r.days}</td><td>${Number(r.amount).toFixed(2)}</td></tr>`).join("") || `<tr><td colspan="3" class="soon">No earnings in this period</td></tr>`}<tr><td><b>Total</b></td><td><b>${days}</b></td><td><b>${Number(rep.total).toFixed(2)}</b></td></tr></table></div>
+  <div class="row" style="margin-top:12px"><button class="btn g" id="rdl">Download picture</button>${paid ? "" : `<button class="btn g" id="rpr">Paid and reset</button>`}<button class="btn g" id="rcl">Close</button></div>
+  <div id="rpay" hidden><div style="display:grid;gap:10px;margin-top:12px"><label>Payment screenshot (required)<input type="file" id="rf1" accept="image/*"></label><label>Report picture (optional)<input type="file" id="rf2" accept="image/*"></label><p class="err" id="rerr" role="alert"></p><button class="btn" id="rok">Confirm paid</button></div></div>`;
+  $("rcl").onclick = () => d.close();
+  $("rdl").onclick = () => downloadPic(rep);
+  if (!paid) { $("rpr").onclick = () => { $("rpay").hidden = !$("rpay").hidden; }; $("rok").onclick = confirmPaid; }
+  d.showModal();
+}
+function downloadPic(rep) {
+  const W = 720, H = 150 + (rep.rows.length + 2) * 40, k = 2, c = document.createElement("canvas");
+  c.width = W * k; c.height = H * k; const x = c.getContext("2d"); x.scale(k, k);
+  const F = "'Noto Sans Ethiopic','Figtree',sans-serif", X = [24, 360, 540], days = rep.rows.reduce((a, r) => a + r.days, 0);
+  x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.fillStyle = "#13221B";
+  x.font = "600 22px " + F; x.fillText("IqraNET Medresa · ኢቅራኔት መድረሳ", 24, 40);
+  x.font = "16px " + F; x.fillText(rep.ustazName + "  ·  " + rep.from + " → " + rep.to, 24, 72);
+  let y = 112; x.font = "600 15px " + F; ["Student", "Days", "ETB"].forEach((t, i) => x.fillText(t, X[i], y));
+  x.strokeStyle = "#D6E0DA"; x.beginPath(); x.moveTo(24, y + 12); x.lineTo(W - 24, y + 12); x.stroke();
+  x.font = "15px " + F;
+  rep.rows.forEach(r => { y += 40; [r.code, String(r.days), Number(r.amount).toFixed(2)].forEach((t, i) => x.fillText(t, X[i], y)); });
+  y += 40; x.beginPath(); x.moveTo(24, y - 24); x.lineTo(W - 24, y - 24); x.stroke();
+  x.font = "600 15px " + F; ["Total", String(days), Number(rep.total).toFixed(2)].forEach((t, i) => x.fillText(t, X[i], y));
+  c.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "report-" + rep.ustazName + "-" + rep.to + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); });
+}
+async function confirmPaid() {
+  const f1 = $("rf1").files[0], f2 = $("rf2").files[0];
+  if (!f1) return ($("rerr").textContent = "Payment screenshot is required.");
+  $("rok").disabled = true;
+  try {
+    const rep = curRep, pay = await toData(f1), pic = f2 ? await toData(f2) : "";
+    const data = { ustazId: rep.ustazId, ustazName: rep.ustazName, month: rep.month, from: rep.from, to: rep.to, rows: rep.rows, total: rep.total, status: "paid", paymentImg: pay, reportImg: pic, paidAt: serverTimestamp() };
+    if (rep.id) await updateDoc(doc(db, "reports", rep.id), data);
+    else await setDoc(doc(collection(db, "reports")), { ...data, type: "manual", createdAt: serverTimestamp() });
+    await updateDoc(doc(db, "users", rep.ustazId), { paidUntil: rep.to });
+    await note(rep.ustazId, `ውድ ${rep.ustazName} የደመወዝ ክፍያዎ ተፈጽሟል (${Number(rep.total).toFixed(2)} ብር)። ዝርዝሩን በPayment ገጽ ይመልከቱ።`, "payment", "Payment");
+    $("rdlg").close();
+    const p = page(); if (p === "payments") run(paymentsPage); else if (p === "removed") removedPage();
+  } catch { $("rerr").textContent = "Couldn't save. Try smaller images."; $("rok").disabled = false; }
+}
+async function loadReports() {
+  repList = (await getDocs(collection(db, "reports"))).docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+  $("rl").innerHTML = repList.length ? `<table class="tbl"><tr><th>Ustaz</th><th>Period</th><th>Total (ETB)</th><th>Status</th><th></th></tr>${repList.map(r => `<tr><td>${esc(r.ustazName)}</td><td>${esc(r.from)} → ${esc(r.to)}</td><td>${Number(r.total).toFixed(2)}</td><td>${r.status === "paid" ? "Paid ✅" : "Unpaid"}</td><td><button class="lnk" data-o="${r.id}">Open</button></td></tr>`).join("")}</table>` : `<p class="soon">No reports yet.</p>`;
+  $("rl").onclick = e => { const r = repList.find(x => x.id === e.target.dataset.o); if (r) openReport(r); };
+}
+
 function run(f) { return f().catch(() => { view.innerHTML = '<p class="err">Couldn\'t load this page. Check your Firestore rules and connection.</p>'; }); }
 const byRole = async r => (await getDocs(query(collection(db, "users"), where("role", "==", r)))).docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.status !== "removed").sort((a, b) => a.name.localeCompare(b.name));
 const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -432,10 +517,11 @@ async function progressPage() {
 }
 
 async function paymentsPage() {
-  view.innerHTML = `<h2>Payments</h2><h3>Pending screenshots</h3><div class="wrap" id="pp">Loading…</div><h3>Student balances</h3><div class="wrap" id="pbal"></div><h3>Payment progress</h3><div id="pt">Loading…</div>`;
+  view.innerHTML = `<h2>Payments</h2><h3>Pending screenshots</h3><div class="wrap" id="pp">Loading…</div><h3>Student balances</h3><div class="wrap" id="pbal"></div><h3>Payment progress</h3><div id="pt">Loading…</div><h3>Salary reports</h3><div class="wrap" id="rl">Loading…</div>`;
   const [pe, st] = await Promise.all([getDocs(query(collection(db, "payments"), where("status", "==", "pending"))), byRole("student")]);
   const pend = pe.docs.map(d => ({ id: d.id, ...d.data() }));
   progressTable().catch(() => { $("pt").innerHTML = '<p class="err">Couldn\'t load the progress table.</p>'; });
+  loadReports().catch(() => {});
   $("pp").innerHTML = pend.length ? `<table class="tbl"><tr><th>Student</th><th>Amount</th><th>Screenshot</th><th></th></tr>${pend.map(p => `<tr><td>${esc(p.studentName)} (${esc(p.code)})</td><td>${esc(p.amount)} ETB</td><td>${/^data:image\//.test(p.screenshotUrl || "") ? `<img src="${esc(p.screenshotUrl)}" alt="Payment screenshot" style="width:120px;border-radius:6px">` : /^https?:/.test(p.screenshotUrl || "") ? `<a href="${esc(p.screenshotUrl)}" target="_blank" rel="noopener">View</a>` : "—"}</td><td><button class="lnk" data-ok="${p.id}">Approve</button><button class="lnk d" data-no="${p.id}">Reject</button></td></tr>`).join("")}</table>` : `<p class="soon">No pending payments.</p>`;
   $("pp").onclick = async e => {
     const id = e.target.dataset.ok || e.target.dataset.no; if (!id) return;
