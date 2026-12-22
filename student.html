@@ -63,6 +63,7 @@ label{display:grid;gap:4px;font-weight:600;font-size:14px}
   <div class="brand"><img src="logo.png" alt="IqraNET logo"><b>IqraNET Medresa</b><span>ኢቅራኔት መድረሳ</span></div>
   <button class="icon-btn badge" id="bell" aria-label="Notifications">🔔<i id="cnt">0</i></button>
   <button class="icon-btn" id="theme" aria-label="Toggle dark mode">◐</button>
+  <button class="icon-btn" id="prof" aria-label="Profile">👤</button>
 </header>
 <div class="stats"><span id="hearts">❤️</span><span id="bal">💰 0 ETB</span></div>
 <div class="shell"><nav id="nav"></nav><section id="view">Loading…</section></div>
@@ -78,7 +79,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, PAYMENT } from "./config.js";
-import { DESC, ym, logHistory, showBar } from "./bars.js";
+import { DESC, ym, logHistory, showBar, showProfile } from "./bars.js";
 import { push } from "./tg.js";
 const logSafe = (...a) => logHistory(...a).catch(() => {});
 
@@ -102,6 +103,7 @@ $("out").onclick = async () => { await signOut(auth); location.replace("index.ht
 window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 $("hearts").onclick = () => showBar(db, uid, "heart", DESC.studentHeart);
 $("bal").onclick = () => showBar(db, uid, "money", DESC.studentMoney);
+$("prof").onclick = () => showProfile(me.name, [["Code", me.code], ["Gender", me.gender], ["Phone", me.phone], ["Telegram ID", me.telegram], ["Ustaz", me.ustazName], ["Stage", me.stage], ["Lesson days", (me.days || []).map(i => ["ሰኞ","ማክሰኞ","ረቡዕ","ሐሙስ","አርብ","ቅዳሜ","እሁድ"][i]).join("፣ ")], ["Lesson time", `${me.period} ${me.hour}:${me.minute}`], ["Monthly fee", (me.fee || 2500) + " ETB"]]);
 
 function show() {
   document.querySelectorAll("nav button[data-p]").forEach(b => b.classList.toggle("on", b.dataset.p === page()));
@@ -192,8 +194,8 @@ async function permPage() {
   if (!me.days.includes(tIdx)) closed = "Today is your free day. There is no lesson.";
   else if (myPerm) closed = "You already submitted permission for today.";
   else if (L) closed = "Today's lesson already started.";
-  else if (Date.now() >= startOf(me) - 300000) closed = "Permission is closed. It closes 5 minutes before your lesson.";
-  view.innerHTML = `<h2>Permission</h2>` + (closed ? `<p class="soon">${closed}</p>` : `<form id="pm" class="card"><label>Reason<textarea name="reason" rows="3" required></textarea></label><div class="row2"><button class="btn">Submit · ላክ</button></div></form>`) + `<h3>History</h3><div id="ph"></div>`;
+  else if (Date.now() >= startOf(me) - 300000) closed = "ፈቃድ መጠየቅ የሚቻለው የደርስ ሰዓት ከመድረሱ ከ5 ደቂቃ በፊት ድረስ ብቻ ነው።";
+  view.innerHTML = `<h2>የፈቃድ መጠየቂያ ክፍል</h2>` + (closed ? `<p class="soon">${closed}</p>` : `<form id="pm" class="card"><label>Reason<textarea name="reason" rows="3" required></textarea></label><div class="row2"><button class="btn">Submit · ላክ</button></div></form>`) + `<h3>History</h3><div id="ph"></div>`;
   if (!closed) $("pm").onsubmit = async e => {
     e.preventDefault(); const reason = e.target.elements.reason.value.trim();
     await setDoc(doc(db, "permissions", uid + "_" + today), { userId: uid, role: "student", name: me.name, ustazId: me.ustazId, date: today, reason, createdAt: serverTimestamp() });
@@ -247,7 +249,7 @@ $("bell").onclick = () => { location.hash = "messages"; };
 $("nx").onclick = () => $("ndlg").close();
 
 setInterval(() => {
-  document.querySelectorAll("[data-cd]").forEach(el => { const ms = startOf(me) - Date.now(); el.textContent = ms > 0 ? "Starts in " + fmt(ms) : "Waiting for your ustaz to send the lesson link…"; });
+  document.querySelectorAll("[data-cd]").forEach(el => { const ms = startOf(me) - Date.now(); el.textContent = ms > 0 ? "Starts in " + fmt(ms) : ms < -600000 ? "ኡስታዝዎ በሰዓቱ ስላልመጡ የዛሬው ደርስ ተዘግቷል። ዛሬ ምንም ክፍያ አይቀነስም።" : "Waiting for your ustaz to send the lesson link…"; });
   document.querySelectorAll("[data-w]").forEach(el => { if (L) el.textContent = fmt(Math.max(0, L.startedAt + 600000 - Date.now())) + " left to join"; });
 }, 1000);
 
