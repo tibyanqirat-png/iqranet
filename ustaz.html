@@ -136,7 +136,7 @@ function card(s) {
   else if (perm.has(s.id)) body = `<span class="soon">Student is on permission today 🅿️</span>`;
   else if (myPerm) body = `<span class="soon">You are on permission today 🅿️</span>`;
   else if (blocked) body = `<span class="soon">Student is blocked (payment not approved)</span>`;
-  else if (Date.now() > st.getTime() + 600000) body = `<span class="err">ከ10 ደቂቃ በላይ ስለዘገዩ ዛሬ ማስጀመር አይቻልም። ዛሬ እንደ መቅረት ይቆጠራል።</span>`;
+  else if (Date.now() > startOf(s).getTime() + 600000) body = `<span class="err">ከ10 ደቂቃ በላይ ስለዘገዩ ዛሬ ማስጀመር አይቻልም። ዛሬ እንደ መቅረት ይቆጠራል።</span>`;
   else {
     body = `<span data-cd="${s.id}"></span>`;
     if (openId === s.id) {
