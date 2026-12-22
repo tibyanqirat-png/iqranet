@@ -62,6 +62,7 @@ label{display:grid;gap:4px;font-weight:600;font-size:14px}
   <div class="brand"><img src="logo.png" alt="IqraNET logo"><b>IqraNET Medresa</b><span>ኢቅራኔት መድረሳ</span></div>
   <button class="icon-btn badge" id="bell" aria-label="Notifications">🔔<i id="cnt">0</i></button>
   <button class="icon-btn" id="theme" aria-label="Toggle dark mode">◐</button>
+  <button class="icon-btn" id="prof" aria-label="Profile">👤</button>
 </header>
 <div class="stats"><span id="hearts">❤️</span><span id="earn">💰 0.00 ETB</span></div>
 <div class="shell"><nav id="nav"></nav><section id="view">Loading…</section></div>
@@ -82,7 +83,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, collection, query, where, onSnapshot, increment, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
-import { DESC, ym, logHistory, heartMsg, showBar } from "./bars.js";
+import { DESC, ym, logHistory, heartMsg, showBar, showProfile } from "./bars.js";
 import { push } from "./tg.js";
 const logSafe = (...a) => logHistory(...a).catch(() => {});
 
@@ -116,6 +117,7 @@ $("out").onclick = async () => { await signOut(auth); location.replace("index.ht
 window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 $("hearts").onclick = () => showBar(db, uid, "heart", DESC.ustazHeart);
 $("earn").onclick = () => showBar(db, uid, "money", DESC.ustazMoney);
+$("prof").onclick = () => showProfile(me.name, [["Code", me.code], ["Type", me.type], ["Level", me.level], ["Phone", me.phone], ["Telegram ID", me.telegram]]);
 
 function show() {
   document.querySelectorAll("nav button[data-p]").forEach(b => b.classList.toggle("on", b.dataset.p === page()));
@@ -134,6 +136,7 @@ function card(s) {
   else if (perm.has(s.id)) body = `<span class="soon">Student is on permission today 🅿️</span>`;
   else if (myPerm) body = `<span class="soon">You are on permission today 🅿️</span>`;
   else if (blocked) body = `<span class="soon">Student is blocked (payment not approved)</span>`;
+  else if (Date.now() > st.getTime() + 600000) body = `<span class="err">ከ10 ደቂቃ በላይ ስለዘገዩ ዛሬ ማስጀመር አይቻልም። ዛሬ እንደ መቅረት ይቆጠራል።</span>`;
   else {
     body = `<span data-cd="${s.id}"></span>`;
     if (openId === s.id) {
@@ -166,6 +169,7 @@ $("dlg").addEventListener("click", async e => {
 
 async function send(id) {
   const s = students.find(x => x.id === id), link = $("lk").value.trim();
+  if (Date.now() > startOf(s).getTime() + 600000) return alert("ከ10 ደቂቃ በላይ ስለዘገዩ ማስጀመር አይቻልም።");
   if (!/^https:\/\/([a-z0-9-]+\.)*(zoom\.us|meet\.google\.com)\//i.test(link)) return alert("Paste a valid Zoom or Google Meet link.");
   await setDoc(doc(db, "lessons", id + "_" + today), { studentId: id, ustazId: uid, date: today, link, status: "live", joined: false, test: !!s.testLessonPending, startedAt: Date.now(), needProgress: false });
   linkFor = null; openId = null;
@@ -236,8 +240,8 @@ async function permPage() {
   if (!list.length) closed = "You have no lessons today.";
   else if (myPerm) closed = "You already submitted permission for today.";
   else if (Object.keys(L).length) closed = "A lesson already started today.";
-  else if (Date.now() >= startOf(list[0]) - 300000) closed = "Permission is closed. It closes 5 minutes before your first lesson.";
-  view.innerHTML = `<h2>Permission</h2>` + (closed ? `<p class="soon">${closed}</p>` : `<form id="pm" class="card"><label>Reason<textarea name="reason" rows="3" required></textarea></label><div class="row2"><button class="btn">Submit · ላክ</button></div></form>`) + `<h3>History</h3><div id="ph"></div>`;
+  else if (Date.now() >= startOf(list[0]) - 300000) closed = "ፈቃድ መጠየቅ የሚቻለው የደርስ ሰዓት ከመድረሱ ከ5 ደቂቃ በፊት ድረስ ብቻ ነው።";
+  view.innerHTML = `<h2>የፈቃድ መጠየቂያ ክፍል</h2>` + (closed ? `<p class="soon">${closed}</p>` : `<form id="pm" class="card"><label>Reason<textarea name="reason" rows="3" required></textarea></label><div class="row2"><button class="btn">Submit · ላክ</button></div></form>`) + `<h3>History</h3><div id="ph"></div>`;
   if (!closed) $("pm").onsubmit = async e => {
     e.preventDefault(); const reason = e.target.elements.reason.value.trim();
     await setDoc(doc(db, "permissions", uid + "_" + today), { userId: uid, role: "ustaz", name: me.name, date: today, reason, createdAt: serverTimestamp() });
@@ -288,8 +292,8 @@ $("bell").onclick = () => { location.hash = "messages"; };
 $("nx").onclick = () => $("ndlg").close();
 
 setInterval(() => {
-  document.querySelectorAll("[data-cd]").forEach(el => { const s = students.find(x => x.id === el.dataset.cd), ms = startOf(s) - Date.now(); el.textContent = ms > 0 ? "Starts in " + fmt(ms) : "Time reached — tap to start"; });
-  document.querySelectorAll("[data-sb]").forEach(b => { b.disabled = startOf(students.find(x => x.id === b.dataset.sb)) > Date.now(); });
+  document.querySelectorAll("[data-cd]").forEach(el => { const s = students.find(x => x.id === el.dataset.cd), ms = startOf(s) - Date.now(); el.textContent = ms > 0 ? "Starts in " + fmt(ms) : ms < -600000 ? "ከ10 ደቂቃ በላይ ዘግይተዋል — ዛሬ እንደ መቅረት ይቆጠራል" : "Time reached — tap to start"; });
+  document.querySelectorAll("[data-sb]").forEach(b => { const t = startOf(students.find(x => x.id === b.dataset.sb)).getTime(); b.disabled = t > Date.now() || Date.now() > t + 600000; });
   document.querySelectorAll("[data-w]").forEach(el => { const l = L[el.dataset.w]; if (l) el.textContent = fmt(Math.max(0, l.startedAt + 600000 - Date.now())) + " left to join"; });
   Object.entries(L).forEach(([sid, l]) => {
     if (l.status === "live" && !l.joined && Date.now() > l.startedAt + 600000 && !autoDone.has(l.id)) { autoDone.add(l.id); const s = students.find(x => x.id === sid); if (s) finish(s, l, false, true); }
