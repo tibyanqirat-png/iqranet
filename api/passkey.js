@@ -1,46 +1,86 @@
-const BR = "https://cdn.jsdelivr.net/npm/@simplewebauthn/browser@10.0.0/+esm";
-const post = async (action, body, token) => (await fetch("/api/passkey?action=" + action, {
-  method: "POST",
-  headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
-  body: JSON.stringify(body || {})
-})).json();
+// Fingerprint (passkey) login. Registration needs a logged-in user; login is public and ends with a Firebase custom token.
+const L = require("../lib/server");
+const sw = require("@simplewebauthn/server");
+const { admin, db, FV } = L;
 
-export const codeOf = email => (email.endsWith("@iqranet.app") ? email.split("@")[0] : email);
-export const getPk = () => { try { return JSON.parse(localStorage.getItem("iqranet-pk") || "null"); } catch (e) { return null; } };
+const EMAIL_DOMAIN = "iqranet.app";
+const host = req => String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+const site = req => ({ rpID: host(req).split(":")[0], origin: "https://" + host(req) });
+const b64 = u8 => Buffer.from(u8).toString("base64url");
 
-export async function passkeyLogin(code) {
-  const o = await post("auth-options", { code });
-  if (!o.options) throw new Error("none");
-  const { startAuthentication } = await import(BR);
-  const resp = await startAuthentication(o.options);
-  const v = await post("auth-verify", { code, response: resp });
-  if (!v.token) throw new Error("fail");
-  return v.token;
+const uidOfCode = async code => {
+  const c = String(code || "").trim().toLowerCase();
+  return (await admin.auth().getUserByEmail(c.includes("@") ? c : c + "@" + EMAIL_DOMAIN)).uid;
+};
+const activeUser = async uid => { const u = await db.collection("users").doc(uid).get(); return u.exists && u.data().status !== "removed"; };
+const saveChallenge = (uid, type, challenge) => db.collection("passkeyChallenges").doc(uid).set({ type, challenge, exp: Date.now() + 5 * 60 * 1000 });
+async function takeChallenge(uid, type) {
+  const ref = db.collection("passkeyChallenges").doc(uid), s = await ref.get();
+  await ref.delete().catch(() => {});
+  const d = s.exists ? s.data() : null;
+  return d && d.type === type && d.exp > Date.now() ? d.challenge : null;
 }
+const credsOf = async uid => (await db.collection("passkeys").where("uid", "==", uid).get()).docs.map(d => ({ id: d.id, ...d.data() }));
+const allow = creds => creds.map(c => ({ id: c.id, transports: c.transports && c.transports.length ? c.transports : undefined }));
+async function loggedIn(req) { return admin.auth().verifyIdToken((req.headers.authorization || "").replace("Bearer ", "")); }
 
-export async function renderSettings(view, auth) {
-  const user = auth.currentUser;
-  const supported = !!window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
-  const cur = getPk(), on = !!(cur && cur.uid === user.uid);
-  view.innerHTML = `<h2>Settings</h2><div class="card"><b>Fingerprint login</b><p style="margin:8px 0;color:var(--muted)">${!supported ? "This phone or browser doesn't support fingerprint login." : on ? "Fingerprint login is ON for this phone. Next time, just enter your code and use your fingerprint." : "Log in with your fingerprint on this phone instead of typing your password."}</p>${supported ? `<button class="btn" id="pkb">${on ? "Turn off" : "Enable fingerprint on this phone"}</button>` : ""}<p style="color:var(--danger);margin:8px 0 0" id="pke" role="alert"></p></div>`;
-  const b = view.querySelector("#pkb"); if (!b) return;
-  b.onclick = async () => {
-    b.disabled = true; view.querySelector("#pke").textContent = "";
-    try {
-      const token = await user.getIdToken();
-      if (on) { await post("remove", { credId: cur.credId }, token); localStorage.removeItem("iqranet-pk"); }
-      else {
-        const o = await post("reg-options", {}, token); if (!o.options) throw new Error("opt");
-        const { startRegistration } = await import(BR);
-        const r = await startRegistration(o.options);
-        const v = await post("reg-verify", { response: r }, token); if (!v.ok) throw new Error("verify");
-        localStorage.setItem("iqranet-pk", JSON.stringify({ uid: user.uid, code: codeOf(user.email), credId: v.credId }));
-        localStorage.setItem("iqranet-last", codeOf(user.email));
-      }
-      renderSettings(view, auth);
-    } catch (e) {
-      view.querySelector("#pke").textContent = e && e.name === "NotAllowedError" ? "Cancelled." : "Couldn't set up the fingerprint. Please try again.";
-      b.disabled = false;
+module.exports = async (req, res) => {
+  if (req.method !== "POST") return res.status(405).end();
+  const action = String(req.query.action || "");
+  const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+  const { rpID, origin } = site(req);
+  try {
+    if (action === "reg-options") {
+      const me = await loggedIn(req), creds = await credsOf(me.uid);
+      const options = await sw.generateRegistrationOptions({
+        rpName: "IqraNET", rpID, userID: new TextEncoder().encode(me.uid), userName: me.email || me.uid, attestationType: "none",
+        excludeCredentials: allow(creds),
+        authenticatorSelection: { residentKey: "preferred", userVerification: "required", authenticatorAttachment: "platform" }
+      });
+      await saveChallenge(me.uid, "reg", options.challenge);
+      return res.json({ options });
     }
-  };
-}
+
+    if (action === "reg-verify") {
+      const me = await loggedIn(req), challenge = await takeChallenge(me.uid, "reg");
+      if (!challenge) return res.status(400).json({ ok: false });
+      const v = await sw.verifyRegistrationResponse({ response: body.response, expectedChallenge: challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true });
+      if (!v.verified) return res.status(400).json({ ok: false });
+      const info = v.registrationInfo;
+      await db.collection("passkeys").doc(info.credentialID).set({ uid: me.uid, publicKey: b64(info.credentialPublicKey), counter: info.counter, transports: (body.response.response && body.response.response.transports) || [], createdAt: FV.serverTimestamp() });
+      return res.json({ ok: true, credId: info.credentialID });
+    }
+
+    if (action === "auth-options") {
+      let uid; try { uid = await uidOfCode(body.code); } catch (e) { return res.json({ none: true }); }
+      const creds = await credsOf(uid);
+      if (!creds.length || !(await activeUser(uid))) return res.json({ none: true });
+      const options = await sw.generateAuthenticationOptions({ rpID, allowCredentials: allow(creds), userVerification: "required" });
+      await saveChallenge(uid, "auth", options.challenge);
+      return res.json({ options });
+    }
+
+    if (action === "auth-verify") {
+      const uid = await uidOfCode(body.code), challenge = await takeChallenge(uid, "auth");
+      const snap = await db.collection("passkeys").doc(String(body.response && body.response.id)).get();
+      if (!challenge || !snap.exists || snap.data().uid !== uid || !(await activeUser(uid))) return res.status(400).json({ ok: false });
+      const c = snap.data();
+      const v = await sw.verifyAuthenticationResponse({
+        response: body.response, expectedChallenge: challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true,
+        authenticator: { credentialID: snap.id, credentialPublicKey: Buffer.from(c.publicKey, "base64url"), counter: c.counter, transports: c.transports && c.transports.length ? c.transports : undefined }
+      });
+      if (!v.verified) return res.status(400).json({ ok: false });
+      await snap.ref.update({ counter: v.authenticationInfo.newCounter });
+      return res.json({ ok: true, token: await admin.auth().createCustomToken(uid) });
+    }
+
+    if (action === "remove") {
+      const me = await loggedIn(req), snap = await db.collection("passkeys").doc(String(body.credId)).get();
+      if (snap.exists && snap.data().uid === me.uid) await snap.ref.delete();
+      return res.json({ ok: true });
+    }
+    return res.status(400).json({ ok: false });
+  } catch (e) {
+    return res.status(400).json({ ok: false });
+  }
+};
